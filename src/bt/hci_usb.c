@@ -116,6 +116,9 @@ struct usb_hci {
 
 /* The open transport, so it is released on any exit path (atexit). */
 static struct usb_hci *g_open;
+/* Its node name, kept apart from g_open so other threads (the USB headphone
+ * scan) can read it without touching a transport that may be freed. */
+static char g_open_node[32];
 
 /* ---- rings ------------------------------------------------------------ */
 
@@ -653,7 +656,7 @@ static void op_close(void *self)
     struct usb_fs_uninit un;
     int i;
     if (!u) return;
-    if (g_open == u) g_open = NULL;
+    if (g_open == u) { g_open = NULL; g_open_node[0] = 0; }
     /* Leaving the console chip: drop MediaTek scan-pause and clear the
      * chip ids so /api/status does not keep advertising the old controller
      * while a USB reopen is still trying. */
@@ -1031,6 +1034,7 @@ int hci_usb_open(hci_t *out)
             out->ctx = u;
             out->ops = &usb_ops;
             g_open = u;
+            snprintf(g_open_node, sizeof g_open_node, "%s", u->node);
             if (!hooked) { atexit(release_at_exit); hooked = 1; }
             if (tries) log_line("hci_usb: controller free after %d retries", tries);
             return 1;
@@ -1308,6 +1312,9 @@ void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
         struct usb_device_info di;
         int fd, vid = -1, pid = -1, nc, audio, is_esp, is_sony;
         if (is_root_hub(names[i])) continue;
+        /* The Bluetooth controller in use is never headphones: do not open
+         * it or send control requests next to its HCI traffic. */
+        if (g_open_node[0] && !strcmp(names[i], g_open_node)) continue;
         fd = open(names[i], O_RDONLY);
         if (fd < 0) fd = open(names[i], O_RDWR);
         if (fd < 0) continue;
