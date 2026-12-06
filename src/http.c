@@ -110,7 +110,7 @@ static int is_write_path(const char *path)
         "/api/headset", "/api/mute", "/api/tone", "/api/connect", "/api/disconnect",
         "/api/stop", "/api/reset", "/api/latency", "/api/codec", "/api/eq", "/api/clean", "/api/night",
         "/api/hci", "/api/game", "/api/backup", "/api/backup-delete", "/api/restore", "/api/keyvol", "/api/block",
-        "/api/adapter", "/api/uninstall",
+        "/api/adapter",
     };
     size_t i;
     for (i = 0; i < sizeof w / sizeof w[0]; i++)
@@ -899,11 +899,6 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         c->req_disconnect = 1;
         c->paused = 1;
     } else if (!strcmp(path, "/api/stop")) {
-        c->req_stop = 1;
-    } else if (!strcmp(path, "/api/uninstall")) {
-        /* #60: stop, then remove the tile, the state folder and autoload copies. */
-        ctl_event_locked(c, "Removing HearBridge");
-        c->req_uninstall = 1;
         c->req_stop = 1;
     } else if (!strcmp(path, "/api/adapter")) {
         char mode[32] = "", node[32] = "", word[40];

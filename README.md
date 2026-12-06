@@ -42,12 +42,6 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 Everything else, from features to troubleshooting, is in the **[guide](https://x-f1reball-x.github.io/HearBridge-PS5/)**.
 
-## Remove
-
-Backup page, **Remove HearBridge**. It stops HearBridge, removes the home-screen icon and deletes `/data/hearbridge`. Copies named `*hearbridge*.elf` in `/data/ps5_autoloader`, `/data/etaHEN/payloads`, `/data/payloads` and `/mnt/usbN/ps5_autoloader` are renamed to `.elf.disabled`. If your loader starts it from somewhere else, remove it there too. Until then that start exits quietly, with no notification.
-
-To turn it back on, run the ELF twice within 90 seconds.
-
 ## Optional: ESP32-S3 for Tempest 3D Audio
 
 The PS5 only fills its USB audio path while a USB headset is selected. A small ESP32-S3 board can act as that headset: plug it into the PS5 over USB, pick **USB Headphones (PS5 Audio Sink)** in Sound settings, and Tempest 3D Audio can turn on. HearBridge still streams the mix to your real Bluetooth headphones.

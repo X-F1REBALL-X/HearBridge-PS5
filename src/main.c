@@ -35,7 +35,6 @@
 #include "lock.h"
 #include "log.h"
 #include "notify.h"
-#include "uninstall.h"
 #include "tile.h"
 #include "stop.h"
 #include "util.h"
@@ -3855,9 +3854,6 @@ int main(void)
      * log/diag.txt say where it stopped; if it does not show, the loader
      * never ran it. */
     hb_set_proc_name(HB_PROC_NAME);   /* "hearbridge.elf" in process lists, not payload.elf (#24) */
-    /* #60: removed with "Remove HearBridge": a loader that still starts us
-     * at boot gets a silent exit, no toast, no folder. */
-    if (hb_un_blocked()) return 0;
     notify("HearBridge %s: starting", HEARBRIDGE_VERSION);
 
     if (mkdir(STATE_DIR, 0755) != 0 && errno != EEXIST) mk_errno = errno;
@@ -4387,16 +4383,8 @@ out:
         write_status("stopped");
         log_line("stop: clean exit");
     }
-    {
-        int un, disabled = 0;
-        CTL_LOCK(&g_ctl);
-        un = g_ctl.req_uninstall;
-        CTL_UNLOCK(&g_ctl);
-        if (un) disabled = hb_un_prepare();
-        hb_stop_clear();
-        log_close();
-        lock_release();
-        if (un) hb_un_finish(STATE_DIR, disabled);
-    }
+    hb_stop_clear();
+    log_close();
+    lock_release();
     return rc;
 }
