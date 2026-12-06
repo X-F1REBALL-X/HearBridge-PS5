@@ -11,7 +11,6 @@ console's first HCI interface (shared with the system's DualSense stack).
 | `usb_hci_desc.c` | Finds HCI interfaces/endpoints (e0/01/01 and ff/01/01) |
 | `adapter.c` | Bring-up for a USB adapter: reset, firmware, inquiry mode, class, name |
 | `realtek_fw.c` | Realtek ROM-mode patch uploader (`btrtl` formats v1/v2) |
-| `hci_evasm.c` | Reassembles HCI events from interrupt-endpoint chunks |
 | `hci_cmd.c` | Minimal synchronous Command Complete / Status helper |
 
 Shared `util`, `log` and `lock` live in `src/`.
