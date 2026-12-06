@@ -482,6 +482,10 @@ int http_gameicon_id(const char *req, int reqlen, char *id, int idmax)
     return hb_game_id_ok(id);
 }
 
+#ifndef HB_HTTP_HOST_TEST
+static int http_peer_local(void);
+#endif
+
 int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
 {
     char method[8], path[128], *q;
@@ -591,6 +595,8 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
 #ifndef HB_HTTP_HOST_TEST
     if (!hcidbg_enabled() && (!strcmp(path, "/api/hcilog") || !strcmp(path, "/api/hci")))
         return respond(out, max, 404, "application/json", "{\"error\":\"unknown\"}", 19);
+    if (!http_peer_local() && (!strcmp(path, "/api/hcilog") || !strcmp(path, "/api/hci")))
+        return respond(out, max, 403, "application/json", "{\"error\":\"console only\"}", 24);
     if (!strcmp(path, "/api/hcilog")) {
         /* HCI trace: "seq ms CMD op bytes" / "seq ms EVT bytes"; ?since=seq */
         static char ht[120000];
@@ -947,6 +953,10 @@ bad:
 #include <unistd.h>
 
 static int g_srv = -1;
+static int g_peer_local;      /* the request being served came from 127.x */
+static int g_hci_lan;         /* hci_debug file says "lan" */
+static int http_peer_local(void) { return g_peer_local || g_hci_lan; }
+void http_hci_allow_lan(int on) { g_hci_lan = on; }
 static volatile int g_quit;
 static pthread_t g_thr;
 static hb_ctl *g_c;
@@ -1148,7 +1158,15 @@ static void *srv_main(void *arg)
             continue;
         }
         if (r > 0) {
-            fd = accept(g_srv, NULL, NULL);
+            {
+                struct sockaddr_in peer;
+                socklen_t pl = sizeof peer;
+                memset(&peer, 0, sizeof peer);
+                fd = accept(g_srv, (struct sockaddr *)&peer, &pl);
+                /* The raw HCI debug endpoints answer only the console itself (review 12). */
+                g_peer_local = fd >= 0 && peer.sin_family == AF_INET &&
+                               (ntohl(peer.sin_addr.s_addr) >> 24) == 127;
+            }
             if (fd < 0) {
                 if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK && errno != ECONNABORTED) {
                     if (++errs >= 3) { relisten("accept failed"); errs = 0; }

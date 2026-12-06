@@ -30,6 +30,9 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max);
  * taken). Fills url ("http://ip:port") on success; returns port or 0. */
 int  http_start(hb_ctl *c, char *url, int url_max);
 void http_stop(void);
+/* 1 = /api/hcilog and /api/hci also answer other machines on the LAN
+ * (default: the console itself only). */
+void http_hci_allow_lan(int on);
 /* Base port in use (HB_PORT_PATH or HB_HTTP_PORT) and the port actually bound. */
 int  http_base_port(void);
 int  http_port(void);

@@ -95,6 +95,10 @@ Other Realtek USB parts the loader knows still need their blobs from
 [`linux-firmware` `rtl_bt`](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 placed under `/data/hearbridge/firmware/`. Only RTL8761BU has been tested on hardware.
 
+## Debug
+
+An empty file `/data/hearbridge/hci_debug` turns on the HCI trace at `/api/hcilog` and raw HCI commands at `/api/hci`. They answer the console itself only. Write `lan` in the file to reach them from another machine on your network too.
+
 ## Build
 
 ```sh

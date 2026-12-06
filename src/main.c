@@ -3987,8 +3987,14 @@ int main(void)
     (void)diag_save();
     log_line("attach to running controller (no reset); stop file %s", HB_STOP_PATH);
     if (file_exists(HCI_DEBUG_PATH)) {
+        /* "lan" in the file: the debug endpoints also answer other machines. */
+        char w[8] = "";
+        FILE *df = fopen(HCI_DEBUG_PATH, "r");
+        if (df) { if (!fgets(w, (int)sizeof w, df)) w[0] = 0; fclose(df); }
         hcidbg_enable();
-        log_line("debug: %s present: HCI trace at /api/hcilog, raw commands at /api/hci", HCI_DEBUG_PATH);
+        http_hci_allow_lan(!strncmp(w, "lan", 3));
+        log_line("debug: %s present: HCI trace at /api/hcilog, raw commands at /api/hci (%s)", HCI_DEBUG_PATH,
+                 !strncmp(w, "lan", 3) ? "console and LAN" : "console only; write lan in the file for the LAN");
     }
     {
         char ct[32] = "";
