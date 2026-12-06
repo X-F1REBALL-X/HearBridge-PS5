@@ -16,21 +16,20 @@ long hb_find_pid(const char *name);
 /* Wait up to ms for pid to be gone. 1 = gone. */
 int hb_wait_pid_gone(long pid, int ms);
 
-/* Another copy whose lock file is gone (state folder deleted) still runs:
- * found by name, asked to stop (stop file + SIGTERM), killed after
- * graceful_ms. Returns its pid, 0 if there was none. */
-long hb_stop_named(const char *name, const char *stop_path, int graceful_ms);
+/* 1 = something on 127.0.0.1:port answers GET /ping like a HearBridge page. */
+int hb_page_is_ours(int port);
 
-/* The page port is still held (a copy from before 1.3.1, which has no
- * process name of its own, or one still closing): ask it to stop with the
- * stop file and wait up to ms for the port to be free. Also SIGTERM/SIGKILL
- * any hearbridge.elf / payload.elf still listed. 0 = it was free,
- * 1 = freed, -1 = still held (something else owns it). */
-int hb_port_takeover(int port, const char *stop_path, int ms);
+/* The page port is still held. Only when it answers like HearBridge: ask it
+ * to stop with the stop file, SIGTERM/SIGKILL a confirmed older HearBridge
+ * pid (see hb_force_replace), wait up to ms for the port. A port held by
+ * another app is left alone. 0 = it was free, 1 = freed, -1 = still held. */
+int hb_port_takeover(int port, const char *stop_path, const char *lock_path, int ms);
 
-/* Force any other HearBridge off the machine: stop file, every known
- * process name, every page port (http_base_port() .. +5). Call before taking the lock
- * again so a freshly sent ELF always replaces the running copy. */
-void hb_force_replace(const char *stop_path);
+/* Force an older HearBridge off the machine. A process is only stopped when
+ * it is confirmed as HearBridge: the live pid in our lock file, or a
+ * process named hearbridge.elf while one of our page ports answers /ping
+ * with hb-ok. Never by a generic name like payload.elf, which other
+ * payloads carry too. */
+void hb_force_replace(const char *stop_path, const char *lock_path);
 
 #endif

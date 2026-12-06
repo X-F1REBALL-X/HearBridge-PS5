@@ -3909,7 +3909,7 @@ int main(void)
         /* Always clear any leftover copy by name and page port — a stale
          * lock file or a copy blocked in USB must not leave the page port on an
          * older version after a fresh send. */
-        hb_force_replace(HB_STOP_PATH);
+        hb_force_replace(HB_STOP_PATH, LOCK_PATH);
         if (lock_rc == LOCK_BUSY || lock_rc == LOCK_OK) {
             lock_release();
             lock_rc = lock_take_ex(LOCK_PATH, &lock_errno);
