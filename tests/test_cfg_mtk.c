@@ -73,10 +73,17 @@ static void peer_cfg_req(int i)
     pc[i].sent_cfg = 1;
 }
 
+/* Data frames we sent (not signalling), for the fragmentation check (#40). */
+static unsigned char capd[16][1100]; static int capn[16], ncap, cap_on;
+
 static int f_send(void *s, const unsigned char *f, int n)
 {
     unsigned char e[7] = { 0x13, 5, 1 };
     (void)s;
+    if (cap_on && ncap < 16 && n <= 1100 && !(n >= 8 && (get16(f) & 0x3000) == 0x2000 && get16(f + 6) == 1)) {
+        memcpy(capd[ncap], f, (size_t)n);
+        capn[ncap++] = n;
+    }
     put16(e + 3, g_handle); put16(e + 5, 1);
     ev_push(e, 7);                                   /* completed at once */
     if (n < 12 || get16(f + 6) != 1) return 1;       /* data, not signalling */
@@ -146,17 +153,18 @@ static const hci_ops OPS = { f_acl, f_event, f_pump, f_cmd, f_send, NULL, NULL }
 static int fails;
 #define CHECK(c, m) do { if (c) printf("ok   %s\n", m); else { printf("FAIL %s\n", m); fails++; } } while (0)
 
-static btlink *fresh(int mtk, long delay)
+static btlink *fresh_mtu(int mtk, long delay, int acl_mtu)
 {
     hci_t hci = { NULL, &OPS };
     unsigned char addr[6] = { 0xA2, 0xF9, 0x68, 0xF2, 0xA3, 0xB0 }, key[16] = { 1 };
-    btlink *l = btlink_create(hci, 1021, 8);
+    btlink *l = btlink_create(hci, acl_mtu, 8);
     hci_set_mediatek(mtk);
     rtt = delay; lose_cfg_rsp = ignore_cfg = 0; peer_reconfigs = our_cfg_reqs = our_new_ids = 0;
     npc = 0; naclq = 0; memset(pc, 0, sizeof pc);
     btlink_adopt(l, HANDLE, addr, key, 4, "realme Buds T300");
     return l;
 }
+static btlink *fresh(int mtk, long delay) { return fresh_mtu(mtk, delay, 1021); }
 static void run(btlink *l, long ms) { long end = now_ms() + ms; while (now_ms() < end) btlink_pump(l, 5); }
 
 int main(void)
@@ -275,6 +283,36 @@ int main(void)
         CHECK(logged("Flush Occurred"), "Flush Occurred on our handle is logged");
     }
     btlink_destroy(l);
+
+    /* #40: a media frame over the controller's ACL MTU is fragmented
+     * (PB=10 then PB=01), not dropped; one that fits stays one packet. */
+    {
+        static unsigned char pay[800];
+        int i, total = 0, pb_ok = 1;
+        l = fresh_mtu(0, 20, 300);
+        sig = btlink_chan_open(l, BTLINK_PSM_AVDTP, 8000);
+        media = btlink_chan_open(l, BTLINK_PSM_AVDTP, 16000);
+        CHECK(btlink_acl_payload_max(l) == 296, "acl 300: largest one-packet L2CAP payload is 296");
+        for (i = 0; i < 800; i++) pay[i] = (unsigned char)i;
+        ncap = 0; cap_on = 1; nlog = 0;
+        CHECK(btlink_l2_send_media(l, media, pay, 800), "acl 300: 800-byte media frame accepted");
+        run(l, 100);
+        for (i = 0; i < ncap; i++) {
+            unsigned pb = get16(capd[i]) & 0x3000;
+            if (pb != (i == 0 ? 0x2000u : 0x1000u) || (int)get16(capd[i] + 2) != capn[i] - 4) pb_ok = 0;
+            total += capn[i] - 4;
+        }
+        CHECK(ncap == 3 && pb_ok, "acl 300: sent as 3 ACL fragments, PB=10 then PB=01");
+        CHECK(total == 804 && ncap > 0 && get16(capd[0] + 4) == 800 && capd[2][capn[2] - 1] == (unsigned char)(799 & 0xFF),
+              "acl 300: fragments carry the whole L2CAP frame in order");
+        CHECK(logged("over the ACL MTU"), "acl 300: fragmentation is logged");
+        ncap = 0;
+        CHECK(btlink_l2_send_media(l, media, pay, 200), "acl 300: 200-byte media frame accepted");
+        run(l, 100);
+        CHECK(ncap == 1 && (get16(capd[0]) & 0x3000) == 0x2000, "acl 300: a frame that fits is one packet");
+        cap_on = 0;
+        btlink_destroy(l);
+    }
 
     printf(fails ? "FAILED (%d)\n" : "ALL OK (0 failures)\n", fails);
     return fails != 0;

@@ -2635,6 +2635,12 @@ stream_setup:
     mtu = btlink_chan_peer_mtu(link, av.media_scid);
     if (!mtu) mtu = 672;
     pk.mtu = (int)mtu;
+    /* #40: packets are sized to the headset's MTU, but each must also fit
+     * one ACL packet of this controller, or it has to be fragmented. */
+    if (pk.mtu > btlink_acl_payload_max(link)) {
+        log_line("stream: media MTU %u capped to %d (controller ACL size)", mtu, btlink_acl_payload_max(link));
+        pk.mtu = btlink_acl_payload_max(link);
+    }
     pk.rate_hz = scfg.sample_rate;
     hb_linkq_init(&lq);
     hb_lat_backoff_init(&bo);
