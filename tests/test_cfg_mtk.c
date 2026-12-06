@@ -332,6 +332,14 @@ int main(void)
         btlink_destroy(l);
     }
 
+    /* Review 9: local CIDs wrap at 0xFFFF back to 0x0040, never past 16 bits. */
+    l = fresh(0, 20);
+    btlink_test_set_next_cid(l, 0xFFFF);
+    sig = btlink_chan_open(l, BTLINK_PSM_AVDTP, 8000);
+    media = btlink_chan_open(l, BTLINK_PSM_AVDTP, 16000);
+    CHECK(sig == 0xFFFF && media == 0x0040, "CID: 0xFFFF then wraps to 0x0040");
+    btlink_destroy(l);
+
     printf(fails ? "FAILED (%d)\n" : "ALL OK (0 failures)\n", fails);
     return fails != 0;
 }

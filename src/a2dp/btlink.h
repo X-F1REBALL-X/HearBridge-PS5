@@ -160,6 +160,8 @@ int btlink_media_rebind_due(btlink *l, unsigned scid);
 unsigned btlink_chan_peer_mtu(const btlink *l, unsigned scid);
 /* Largest L2CAP payload that fits one ACL packet on this controller (#40). */
 int btlink_acl_payload_max(const btlink *l);
+/* Tests only: where the next local CID is taken from. */
+void btlink_test_set_next_cid(btlink *l, unsigned cid);
 /* ACL packets queued waiting for controller credits. */
 /* Like btlink_l2_send, but the packet is media: while no credit is free it
  * waits in a short queue (btlink_tx_queue_max) and the oldest is dropped

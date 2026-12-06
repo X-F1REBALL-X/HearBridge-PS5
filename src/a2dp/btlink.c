@@ -292,6 +292,20 @@ static chan *chan_by_scid(btlink *l, unsigned scid)
     return NULL;
 }
 
+/* Next local CID: dynamic range 0x0040..0xFFFF, wraps instead of running
+ * past 16 bits (put16 would cut it), and skips one still in use (review 9). */
+static unsigned alloc_scid(btlink *l)
+{
+    int tries;
+    for (tries = 0; tries < 0x10000; tries++) {
+        unsigned cid = l->next_scid;
+        l->next_scid = cid >= 0xFFFF ? 0x0040 : cid + 1;
+        if (cid < 0x0040 || cid > 0xFFFF) continue;
+        if (!chan_by_scid(l, cid)) return cid;
+    }
+    return 0x0040;
+}
+
 static chan *chan_free_slot(btlink *l)
 {
     chan *c = l->ch, *end = l->ch + BTLINK_CHAN_MAX;
@@ -787,8 +801,7 @@ static void on_signaling(btlink *l, const unsigned char *d, int len)
                     memset(inc, 0, sizeof *inc);
                     inc->psm = psm;
                     inc->inbound = 1;
-                    inc->scid = l->next_scid++;
-                    if (l->next_scid < 0x0040) l->next_scid = 0x0040;
+                    inc->scid = alloc_scid(l);
                     inc->dcid = their_cid;
                     chan_set(inc, CH_CONFIG);
                     put16(out, inc->scid);
@@ -2387,8 +2400,7 @@ unsigned btlink_chan_open(btlink *l, unsigned psm, int timeout_ms)
     memset(c, 0, sizeof *c);
     c->psm = psm;
     c->inbound = 0;
-    c->scid = l->next_scid++;
-    if (l->next_scid < 0x0040) l->next_scid = 0x0040;
+    c->scid = alloc_scid(l);
     chan_set(c, CH_CONNECTING);
     put16(r, psm);
     put16(r + 2, c->scid);
@@ -2619,6 +2631,11 @@ unsigned btlink_chan_peer_mtu(const btlink *l, unsigned scid)
         if (l->ch[i].st != CH_CLOSED && l->ch[i].scid == scid)
             return l->ch[i].peer_mtu;
     return 0;
+}
+
+void btlink_test_set_next_cid(btlink *l, unsigned cid)
+{
+    if (l) l->next_scid = cid;
 }
 
 int btlink_acl_payload_max(const btlink *l)
