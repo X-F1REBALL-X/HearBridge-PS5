@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <arpa/inet.h>
 
 /* ---- request handling (pure) ----------------------------------------- */
 
@@ -490,6 +491,14 @@ if (!query_word(q, "name", name, sizeof name) || !hb_backup_name_ok(name))
         int l = snprintf(big, sizeof big, "{\"ok\":1,\"files\":%d}", n);
         return respond(out, max, 200, "application/json", big, l);
     }
+}
+
+int http_addr_is_console(unsigned peer, const unsigned *own, int n_own)
+{
+    int i;
+    if ((ntohl(peer) >> 24) == 127) return 1;
+    for (i = 0; i < n_own; i++) if (own[i] == peer) return 1;
+    return 0;
 }
 
 int http_gameicon_id(const char *req, int reqlen, char *id, int idmax)
@@ -1018,9 +1027,28 @@ bad:
 #include <unistd.h>
 
 static int g_srv = -1;
-static int g_peer_local;      /* the request being served came from 127.x */
+static int g_peer_inet;       /* the request being served came over IPv4 ... */
+static in_addr_t g_peer_addr; /* ... from this address (network order) */
 static int g_hci_lan;         /* hci_debug file says "lan" */
-static int http_peer_local(void) { return g_peer_local || g_hci_lan; }
+
+/* 1 = the request comes from the console itself: 127.x, or one of the
+ * console's own addresses (the PS5 browser on http://192.168.x.y:6767
+ * connects from that address, not from 127.0.0.1). */
+static int http_peer_local(void)
+{
+    struct ifaddrs *ifa, *p;
+    unsigned own[16];
+    int n = 0;
+    if (g_hci_lan) return 1;
+    if (!g_peer_inet) return 0;
+    if (getifaddrs(&ifa) == 0) {
+        for (p = ifa; p && n < 16; p = p->ifa_next)
+            if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET)
+                own[n++] = (unsigned)((struct sockaddr_in *)(void *)p->ifa_addr)->sin_addr.s_addr;
+        freeifaddrs(ifa);
+    }
+    return http_addr_is_console((unsigned)g_peer_addr, own, n);
+}
 void http_hci_allow_lan(int on) { g_hci_lan = on; }
 static volatile int g_quit;
 static pthread_t g_thr;
@@ -1242,9 +1270,10 @@ static void *srv_main(void *arg)
                 socklen_t pl = sizeof peer;
                 memset(&peer, 0, sizeof peer);
                 fd = accept(g_srv, (struct sockaddr *)&peer, &pl);
-                /* The raw HCI debug endpoints answer only the console itself (review 12). */
-                g_peer_local = fd >= 0 && peer.sin_family == AF_INET &&
-                               (ntohl(peer.sin_addr.s_addr) >> 24) == 127;
+                /* Who asked: the raw HCI debug endpoints answer only the
+                 * console itself (review 12), see http_peer_local(). */
+                g_peer_inet = fd >= 0 && peer.sin_family == AF_INET;
+                g_peer_addr = peer.sin_addr.s_addr;
             }
             if (fd < 0) {
                 if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK && errno != ECONNABORTED) {

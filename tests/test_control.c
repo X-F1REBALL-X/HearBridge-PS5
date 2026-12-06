@@ -10,6 +10,7 @@
 #include "sdp_server.h"
 #include "btchip.h"
 
+#include <arpa/inet.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -62,6 +63,18 @@ int main(int argc, char **argv)
     CHECK(n > 0 && !strncmp(out, "HTTP/1.1 200", 12) && strstr(out, "text/html") &&
           strstr(out, "<title>HearBridge</title>") && !strstr(out, "HearBridge PS5"), "GET / serves the page (heading without PS5)");
     CHECK(n > 0 && n < HB_HTTP_OUT_MAX / 4 * 3, "page leaves at least 25% of the reply buffer free (review 7)");
+    {
+        /* HCI debug "console only": 127.x and the console's own addresses. */
+        unsigned own[2];
+        own[0] = inet_addr("192.168.1.169");
+        own[1] = inet_addr("10.0.0.5");
+        CHECK(http_addr_is_console(inet_addr("127.0.0.1"), own, 2) && http_addr_is_console(inet_addr("127.1.2.3"), NULL, 0),
+              "debug peer: 127.x is the console");
+        CHECK(http_addr_is_console(inet_addr("192.168.1.169"), own, 2) && http_addr_is_console(inet_addr("10.0.0.5"), own, 2),
+              "debug peer: the PS5 browser on the console's own address is the console");
+        CHECK(!http_addr_is_console(inet_addr("192.168.1.20"), own, 2) && !http_addr_is_console(inet_addr("192.168.1.169"), NULL, 0),
+              "debug peer: another machine on the LAN is not");
+    }
     {
         static char small[64 * 1024];
         char rq[] = "GET / HTTP/1.1\r\n\r\n";

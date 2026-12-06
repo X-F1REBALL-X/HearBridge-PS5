@@ -97,7 +97,7 @@ placed under `/data/hearbridge/firmware/`. Only RTL8761BU has been tested on har
 
 ## Debug
 
-An empty file `/data/hearbridge/hci_debug` turns on the HCI trace at `/api/hcilog` and raw HCI commands at `/api/hci`. They answer the console itself only. Write `lan` in the file to reach them from another machine on your network too.
+An empty file `/data/hearbridge/hci_debug` turns on the HCI trace at `/api/hcilog` and raw HCI commands at `/api/hci`. They answer the console itself only (127.0.0.1 or the console's own address, so the PS5 browser works either way). Write `lan` in the file to reach them from another machine on your network too.
 
 ## Build
 

@@ -25,6 +25,9 @@
 int http_gameicon_id(const char *req, int reqlen, char *id, int idmax);
 
 int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max);
+/* 1 = peer (IPv4, network order) is the console itself: 127.x or one of
+ * its own interface addresses own[0..n_own-1]. */
+int http_addr_is_console(unsigned peer, const unsigned *own, int n_own);
 
 /* Start the server thread on HB_HTTP_PORT (tries the next few ports if
  * taken). Fills url ("http://ip:port") on success; returns port or 0. */
