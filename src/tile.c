@@ -50,6 +50,13 @@ int tile_needs_reinstall(const char *stored, int installed)
     return tile_version_mismatch(stored);
 }
 
+int tile_should_register(const char *stored, int installed, int files_changed)
+{
+    if (installed != 1) return 1;                  /* missing or unknown */
+    if (tile_needs_reinstall(stored, installed)) return 1;
+    return files_changed != 0;                     /* new link (port) or icon */
+}
+
 /* 1 if path already holds exactly buf. */
 static int holds(const char *path, const void *buf, size_t len)
 {
@@ -258,6 +265,8 @@ int tile_report_line(const tile_report *r, char *out, size_t cap)
     out[0] = 0;
     if (r->files_failed) {
         ADD("files ERROR (errno %d)", r->files_errno);
+    } else if (r->skipped) {
+        ADD("already installed (tile %s), installer not called", HB_TILE_VERSION);
     } else {
         ADD("files rewritten");
         if (r->legacy_marker) ADD(" (old marker removed)");

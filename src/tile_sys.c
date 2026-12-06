@@ -120,12 +120,26 @@ static void report(tile_report *r)
 
 static int unregister_title(void);
 
+/* 1 installed, 0 not, -1 unknown. AppExists first, appmeta as a fallback. */
+static int installed_now(const tile_ops *ops)
+{
+    int e = 0, rc = -1;
+    if (ops->app_exists && ops->init && ops->term && ops->init() == 0) {
+        rc = ops->app_exists(HB_TILE_ID, &e);
+        ops->term();
+    }
+    if (rc == 0) return e != 0;
+    return meta_exists(HB_TILE_ID) ? 1 : -1;
+}
+
 int tile_install(const char *url, tile_report *rep)
 {
     tile_report local;
     tile_report *r = rep ? rep : &local;
     tile_ops ops;
     hb_creds saved;
+    char ver[16] = "";
+    int have_ver = 0, changed, installed;
 
     memset(r, 0, sizeof *r);
     if (!url || !url[0]) url = HB_TILE_URL;
@@ -137,11 +151,9 @@ int tile_install(const char *url, tile_report *rep)
          * param.json category (Media) is taken. Always attempt uninstall on a
          * version mismatch — do not require appmeta/AppExists first. Media->Games
          * once left a leftover Media icon when uninstall was skipped. */
-        char v[16] = "";
-        int have = 0;
         FILE *f = fopen(HB_TILE_VER_PATH, "r");
-        if (f) { have = fgets(v, (int)sizeof v, f) != NULL; fclose(f); }
-        if (tile_version_mismatch(have ? v : NULL)) {
+        if (f) { have_ver = fgets(ver, (int)sizeof ver, f) != NULL; fclose(f); }
+        if (tile_version_mismatch(have_ver ? ver : NULL)) {
             int (*init)(void) = (int (*)(void))appinst_nid(NID_Initialize);
             int (*term)(void) = (int (*)(void))appinst_nid(NID_Terminate);
             int (*exists)(const char *, int *) = (int (*)(const char *, int *))appinst_nid(NID_AppExists);
@@ -149,7 +161,7 @@ int tile_install(const char *url, tile_report *rep)
 
             rc = unregister_title();
             log_line("tile: icon from tile version %s, this is %s: reinstalling (unregister %#x)",
-                     have ? v : "1", HB_TILE_VERSION, (unsigned)rc);
+                     have_ver ? ver : "1", HB_TILE_VERSION, (unsigned)rc);
             usleep(3000 * 1000);
             /* Drop appmeta if the installer left it (often unreadable; best-effort). */
             {
@@ -178,8 +190,9 @@ int tile_install(const char *url, tile_report *rep)
         }
     }
     errno = 0;
-    if (tile_files_write(HB_TILE_ROOT, url, hb_icon_png, sizeof hb_icon_png,
-                         NULL, 0) != 0) {
+    /* Only rewrite what differs: an unchanged tile needs no re-register (#18). */
+    if ((changed = tile_files_put(HB_TILE_ROOT, url, hb_icon_png, sizeof hb_icon_png,
+                                  NULL, 0)) < 0) {
         r->files_failed = 1;
         r->files_errno = errno;
         log_line("tile: cannot write %s/%s (errno %d)", HB_TILE_ROOT, HB_TILE_ID, r->files_errno);
@@ -204,6 +217,23 @@ int tile_install(const char *url, tile_report *rep)
     ops.install_all = (int (*)(void *))appinst_nid(NID_AppInstallAll);
     ops.app_exists = (int (*)(const char *, int *))appinst_nid(NID_AppExists);
     ops.meta_exists = meta_exists;
+
+    /* #18: re-registering on every start meant InstallAll(0) on firmware
+     * without TitleDir, which rescans all titles and resets every pkg icon.
+     * Installed by this tile version with the same files: leave it alone. */
+    installed = installed_now(&ops);
+    if (!tile_should_register(have_ver ? ver : NULL, installed, changed)) {
+        r->skipped = 1;
+        r->meta_before = r->meta_after = meta_exists(HB_TILE_ID);
+        r->exists = 1;
+        r->result = 0;
+        log_line("tile: %s already installed (tile %s, files unchanged): installer not called",
+                 HB_TILE_ID, HB_TILE_VERSION);
+        report(r);
+        return 0;
+    }
+    log_line("tile: registering (installed %d, files %s, tile.ver %s)", installed,
+             changed ? "changed" : "same", have_ver ? ver : "missing");
 
     r->authid_before = kernel_get_ucred_authid(-1);
     (void)tile_register_fallback(&ops, r, raise_creds, lower_creds, &saved);

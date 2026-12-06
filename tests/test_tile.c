@@ -37,6 +37,11 @@ int main(void)
     CHECK(!tile_needs_reinstall(NULL, 0) && !tile_needs_reinstall("1", 0), "tile version: nothing installed, needs_reinstall false");
     CHECK(tile_needs_reinstall(NULL, 1), "tile version: installed by 1.1.0 (no version file) -> reinstall once");
     CHECK(tile_needs_reinstall("1\n", 1), "tile version: older version -> reinstall");
+    CHECK(tile_should_register(HB_TILE_VERSION "\n", 0, 0) && tile_should_register(HB_TILE_VERSION "\n", -1, 0),
+          "#18: not installed / unknown -> register");
+    CHECK(!tile_should_register(HB_TILE_VERSION "\n", 1, 0), "#18: installed, same version and files -> installer not called");
+    CHECK(tile_should_register(HB_TILE_VERSION "\n", 1, 1), "#18: installed but link changed -> register");
+    CHECK(tile_should_register("1\n", 1, 0) && tile_should_register(NULL, 1, 0), "#18: other tile version -> register");
     CHECK(!tile_needs_reinstall(HB_TILE_VERSION "\n", 1) && !tile_needs_reinstall(HB_TILE_VERSION "\r\n", 1),
           "tile version: current version -> left alone");
     CHECK(strstr(js, "\"defaultLanguage\": \"en-US\"") && strstr(js, "\"he-IL\""), "manifest languages");

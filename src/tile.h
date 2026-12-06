@@ -36,6 +36,14 @@ int tile_version_mismatch(const char *stored);
  * version (stored: text of HB_TILE_VER_PATH, NULL if missing). */
 int tile_needs_reinstall(const char *stored, int installed);
 
+/* #18: 1 when tile_install() has to call the installer at all. Not when the
+ * title is already installed by this tile version with the same files:
+ * InstallAll(0) (the fallback when TitleDir is missing) rescans every title
+ * and resets the icons of all installed pkgs, so it must not run on every
+ * start. installed: 1 yes, 0 no, -1 unknown (= register). files_changed:
+ * tile_files_put() result (1 written, 0 identical). */
+int tile_should_register(const char *stored, int installed, int files_changed);
+
 /* The start page (src/web/start.html, served by http.c at /start and kept by
  * WebKit through /hb.appcache): checks whether HearBridge answers and either
  * opens the control page or explains, in the user's language, that the ELF
@@ -92,6 +100,7 @@ typedef struct {
     int all_found, all_called, all_rc, all_errno;
     int exists_found, exists_rc, exists;   /* exists: 1 yes, 0 no, -1 unknown */
     int already;            /* install returned an error but the title is installed */
+    int skipped;            /* already installed, same version and files: installer not called (#18) */
     int plain_failed;       /* the attempt with the payload's own rights failed ... */
     int plain_code;         /* ... with this code ... */
     const char *plain_at;   /* ... at this step; then retried with raised rights */

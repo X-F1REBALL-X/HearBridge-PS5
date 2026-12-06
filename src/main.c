@@ -3464,8 +3464,10 @@ done:
     return rc;
 }
 
-/* Home-screen tile: rewritten and registered again on every run, so an
- * icon deleted from the home screen comes back by running the ELF again.
+/* Home-screen tile: registered when it is missing (so an icon deleted from
+ * the home screen comes back by running the ELF again), on a tile version
+ * bump or when its link changed. Otherwise left alone (#18: re-registering
+ * every run reset all pkg icons).
  * second = another instance is already running: only (re)register, never
  * process remove_tile (the running instance did that). */
 static void home_tile(int second)
