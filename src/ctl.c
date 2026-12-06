@@ -65,6 +65,7 @@ void ctl_init(hb_ctl *c, const char *version)
     c->req_hs_volume = -1;
     c->hs_volume = -1;
     c->key_vol = 1;
+    c->auto_connect = 1;
     c->chip_vid = c->chip_pid = -1;
     c->bt_pref[0] = 0;
     c->bt_nodes_n = 0;

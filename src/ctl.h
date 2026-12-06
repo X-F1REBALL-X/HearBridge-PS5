@@ -98,6 +98,8 @@ typedef struct {
     int hs_moves;          /* volume changes made on the headset itself */
     int key_vol;           /* earbud next / previous keys change the volume (all headsets, default on) */
     int key_vol_dirty;     /* write key_vol down */
+    int auto_connect;      /* auto-reconnect to last headset on startup when using a USB adapter (default on) */
+    int auto_connect_dirty; /* write auto_connect down */
     int link_rssi, link_lq; /* HCI Read RSSI (127 unknown) / Link Quality (-1 unknown) */
     int link_score;        /* 0..100, -1 unknown (linkq.h) */
     int drops_min;         /* media packets dropped per minute (smoothed) */

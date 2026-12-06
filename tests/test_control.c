@@ -221,6 +221,15 @@ int main(int argc, char **argv)
     CHECK(c.key_vol == 0 && c.key_vol_dirty && get(&c, "/api/status") > 0 && strstr(out, "\"key_vol\":0,"), "keyvol: off, saved, in the status");
     post(&c, "/api/keyvol?on=1");
     CHECK(c.key_vol == 1, "keyvol: back on");
+    CHECK(c.auto_connect == 1 && get(&c, "/api/status") > 0 && strstr(out, "\"auto_connect\":1,"),
+          "autoconnect: startup auto-reconnect on USB adapter is on by default");
+    post(&c, "/api/autoconnect?on=0");
+    CHECK(c.auto_connect == 0 && c.auto_connect_dirty && get(&c, "/api/status") > 0 && strstr(out, "\"auto_connect\":0,"),
+          "autoconnect: off, saved, in the status");
+    post(&c, "/api/autoconnect?on=1");
+    CHECK(c.auto_connect == 1, "autoconnect: back on");
+    post(&c, "/api/autoconnect");
+    CHECK(!strncmp(out, "HTTP/1.1 400", 12), "autoconnect: missing on= -> 400");
     post(&c, "/api/latency?ms=300");
     CHECK(c.latency_ms == 300, "latency: 300 ms by hand is kept");
     post(&c, "/api/latency?ms=99999");

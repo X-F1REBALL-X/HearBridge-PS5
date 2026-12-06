@@ -389,6 +389,15 @@ check(calls[0] && calls[0].p === '/api/keyvol?on=0' && calls[0].m === 'POST' && 
 STATUS.key_vol = 0; global.hbTest.req('/api/status');
 check(el('keyvol').className === 'night', 'page: earbud keys setting shows off');
 STATUS.key_vol = 1; global.hbTest.req('/api/status');
+STATUS.auto_connect = 1; global.hbTest.req('/api/status');
+check(el('autoconn').className === 'night on' && /Auto-reconnect on startup/.test(html), 'page: auto-reconnect on startup shows on (default)');
+calls.length = 0; el('autoconn').onclick();
+check(calls[0] && calls[0].p === '/api/autoconnect?on=0' && calls[0].m === 'POST' && calls[0].h['X-HB-Token'], 'page: auto-reconnect toggle -> POST on=0 with the token');
+STATUS.auto_connect = 0; global.hbTest.req('/api/status');
+check(el('autoconn').className === 'night', 'page: auto-reconnect setting shows off');
+calls.length = 0; el('autoconn').onclick();
+check(calls[0] && calls[0].p === '/api/autoconnect?on=1' && calls[0].m === 'POST' && calls[0].h['X-HB-Token'], 'page: auto-reconnect toggle -> POST on=1 with the token');
+STATUS.auto_connect = 1; global.hbTest.req('/api/status');
 // low battery toast text (the fake setTimeout clears it at once, so check the code path)
 check(/toast\(t\('battToast'\)\.replace\('%s',ba\.level\)\)/.test(html) && /hb_batt_seq/.test(html), 'page: low battery toast, once per heads-up');
 // merged latency slider: "Latency" label, ms value next to it, meter under it

@@ -79,6 +79,7 @@
 #define TONE_PATH STATE_DIR "/tone"          /* exists → 1 kHz test tone */
 #define GAIN_PATH STATE_DIR "/gain"          /* text: linear gain, e.g. 5 */
 #define KEYVOL_PATH STATE_DIR "/keyvol"      /* "0": earbud next / previous keys stay track keys */
+#define AUTOCONN_PATH STATE_DIR "/autoconnect" /* "0": no startup auto-reconnect on USB adapter */
 #define DUMP_PATH STATE_DIR "/media_dump.bin"
 #define DUMP_FLAG_PATH STATE_DIR "/media_dump"   /* exists → dump the first media packets (debug) */
 #define NO_TILE_PATH STATE_DIR "/no_tile"      /* exists → never add the home tile */
@@ -543,7 +544,7 @@ static void inquiry_progress(const a2dp_inq_dev *devs, int n)
 }
 
 /* ---- web commands (select.txt) and the saved-device list ------------- */
-enum { CMD_NONE, CMD_ADDR, CMD_INDEX, CMD_SCAN, CMD_RECONNECT, CMD_FORGET_CUR };
+enum { CMD_NONE, CMD_ADDR, CMD_INDEX, CMD_SCAN, CMD_RECONNECT, CMD_FORGET_CUR, CMD_AUTO_RECONNECT };
 typedef struct { int kind, index, user; unsigned char addr[6]; } hb_cmd;   /* user: Scan button */
 
 static headset_ini g_paired[PAIRED_MAX];
@@ -1719,6 +1720,24 @@ static void write_key_vol(int on)
     rename(KEYVOL_PATH ".tmp", KEYVOL_PATH);
 }
 
+/* Auto-reconnect on startup (USB adapter only): on unless the file says 0. */
+static int read_auto_connect(void)
+{
+    FILE *f = fopen(AUTOCONN_PATH, "r");
+    char buf[8] = "";
+    if (f) { if (!fgets(buf, sizeof buf, f)) buf[0] = 0; fclose(f); }
+    return buf[0] != '0';
+}
+
+static void write_auto_connect(int on)
+{
+    FILE *f = fopen(AUTOCONN_PATH ".tmp", "w");
+    if (!f) return;
+    fputs(on ? "1\n" : "0\n", f);
+    fclose(f);
+    rename(AUTOCONN_PATH ".tmp", AUTOCONN_PATH);
+}
+
 static void write_gain_pct(int pct)
 {
     char buf[16];
@@ -1832,9 +1851,10 @@ static void prefs_attach(const unsigned char addr[6])
  * write them down. */
 static void persist_gain_if_dirty(void)
 {
-    int pct = -1, prefs = 0, kv = -1;
+    int pct = -1, prefs = 0, kv = -1, ac = -1;
     CTL_LOCK(&g_ctl);
     if (g_ctl.key_vol_dirty) { kv = g_ctl.key_vol; g_ctl.key_vol_dirty = 0; }
+    if (g_ctl.auto_connect_dirty) { ac = g_ctl.auto_connect; g_ctl.auto_connect_dirty = 0; }
     if (g_ctl.gain_dirty) {
         pct = g_ctl.gain_pct;
         g_ctl.gain_dirty = 0;
@@ -1850,6 +1870,10 @@ static void persist_gain_if_dirty(void)
     if (kv >= 0) {
         write_key_vol(kv);
         log_line("avrcp: earbud next / previous %s", kv ? "change the volume" : "stay track keys");
+    }
+    if (ac >= 0) {
+        write_auto_connect(ac);
+        log_line("startup: auto-reconnect on USB adapter %s", ac ? "on" : "off");
     }
     if (pct >= 0) {
         write_gain_pct(pct);
@@ -2204,6 +2228,7 @@ static void reload_settings(headset_ini *ini)
         g_ctl.gain_pct = read_gain_pct();
     }
     g_ctl.key_vol = read_key_vol();
+    g_ctl.auto_connect = read_auto_connect();
     CTL_UNLOCK(&g_ctl);
     publish_saved(g_stream_up ? ini : (ini->ok ? ini : NULL));
     log_line("restore: settings reloaded (%d saved headset(s))", g_npaired);
@@ -2217,6 +2242,7 @@ static void bg_tick(headset_ini *ini)
     long now = now_ms();
     if (now - last < 1000) return;
     last = now;
+    persist_gain_if_dirty();
     reload_settings(ini);
     game_tick();
 }
@@ -2433,7 +2459,7 @@ static int packer_feed(packer *p, const int16_t *pcm, int frames)
 }
 
 enum { RUN_DROPPED = 0, RUN_STOP = 1, RUN_FAIL = 2, RUN_PAUSED = 3, RUN_SWITCH = 4, RUN_AWAY = 5,
-       RUN_FORGOT = 6, RUN_SWITCH_IN = 7 };
+       RUN_FORGOT = 6, RUN_SWITCH_IN = 7, RUN_AUTO_IDLE = 8 };
 
 /* One connection: select/connect → AVDTP → SBC → capture → stream until
  * the stop file or a link drop. */
@@ -2536,6 +2562,31 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
                     publish_saved(ini);
                 } else {
                     write_status("error %s %s", conn_fail_label(0), first.name[0] ? first.name : "-");
+                }
+            }
+        } else if (pend.kind == CMD_AUTO_RECONNECT) {
+            /* Startup auto-reconnect (USB adapter only): actively page the
+             * last-used headset once without surfacing an error if it is off. */
+            if (ini->ok && !hb_block_has(ini->addr)) {
+                int req_conn;
+                hold_clear(ini->addr);
+                g_user_connect = 0;
+                g_bg_page = 1;
+                r = try_saved(hci, ini, &link, &av_psm, HB_PAGE_MS);
+                g_bg_page = 0;
+                if (r == 1) {
+                    note_event("Auto-reconnected to %s", ini->name[0] ? ini->name : "the headset");
+                } else {
+                    set_why("");
+                    write_status("disconnected");
+                    ctl_set_state("disconnected", NULL);
+                    CTL_LOCK(&g_ctl);
+                    req_conn = g_ctl.req_connect;
+                    CTL_UNLOCK(&g_ctl);
+                    if (!hb_stop_requested() && !cmd_waiting() && !req_conn && !transport_dead(hci)) {
+                        rc = RUN_AUTO_IDLE;
+                        goto done;
+                    }
                 }
             }
         }
@@ -4013,6 +4064,8 @@ int main(void)
     snprintf(g_ctl.saved_path, sizeof g_ctl.saved_path, "%s", SAVED_JSON);
     g_ctl.gain_pct = read_gain_pct();
     g_ctl.key_vol = read_key_vol();
+    g_ctl.auto_connect = read_auto_connect();
+    log_line("startup: auto-reconnect on USB adapter %s (%s)", g_ctl.auto_connect ? "on" : "off", AUTOCONN_PATH);
     log_line("volume: base gain %d%% (%s)", g_ctl.gain_pct, GAIN_PATH);
     /* The old global mode file is the default for headsets without
      * their own setting yet. */
@@ -4129,6 +4182,17 @@ int main(void)
     if (!hci_usb_is_external())
         hb_host_bdaddr_learn_console(hci);
     hci_scan_check(hci);   /* page scan left off by a copy that died mid-pause */
+    if (hb_startup_autoconnect(g_ctl.auto_connect && access(AUTO_OFF_FILE, F_OK) != 0,
+                               hci_usb_is_external(), ini.ok && !hb_block_has(ini.addr))) {
+        memset(&g_pending, 0, sizeof g_pending);
+        g_pending.kind = CMD_AUTO_RECONNECT;
+        log_line("startup: auto-reconnect queued for \"%s\" (USB adapter)",
+                 ini.name[0] ? ini.name : "-");
+    } else if (ini.ok) {
+        log_line("startup: auto-reconnect skipped (%s)",
+                 !g_ctl.auto_connect || access(AUTO_OFF_FILE, F_OK) == 0 ? "disabled" :
+                 !hci_usb_is_external() ? "console chip in use" : "device blocked");
+    }
 
     /* Stream until stopped; reconnect after a drop or failure. The web
      * page can pause (Disconnect) and resume (Connect). */
@@ -4220,6 +4284,7 @@ int main(void)
             /* Case close: no page during settle (bounce). After settle, page
              * again so buds taken out of the case are found (XM often waits). */
             int auto_ok = r != RUN_AWAY;
+            int from_auto = (r == RUN_AUTO_IDLE);
             int away_armed = (r == RUN_AWAY);
             long away_page_until = 0;
             long last_page_seen = 0;
@@ -4349,10 +4414,13 @@ int main(void)
                 } else {
                     idle_pump(hci, 100);
                 }
+                int ac_on;
                 CTL_LOCK(&g_ctl);
                 paused = g_ctl.paused;
+                ac_on = g_ctl.auto_connect;
                 CTL_UNLOCK(&g_ctl);
-                if (auto_ok && !paused && ini.ok && !held(ini.addr) && !cmd_waiting() &&
+                if (auto_ok && !paused && (!from_auto || (ac_on && hci_usb_is_external())) &&
+                    ini.ok && !held(ini.addr) && !cmd_waiting() &&
                     hb_auto_page_ok(g_bg_pages) &&
                     now_ms() >= next_auto && now_ms() - idle_t0 < window) {
                     btlink *back = NULL;
