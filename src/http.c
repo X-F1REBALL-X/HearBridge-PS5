@@ -1003,6 +1003,7 @@ bad:
 #ifndef HB_HTTP_HOST_TEST
 #include "log.h"
 #include "stop.h"
+#include "util.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -1089,7 +1090,7 @@ static int send_gameicon(int fd, const char *id)
 static void serve_one(int fd)
 {
     static char req[HB_BACKUP_MAX + 4096], out[HB_HTTP_OUT_MAX];   /* the page (~250 KB with all languages) */
-    int got = 0, n, need = -1, too_long = 0;
+    int got = 0, n, need = -1, too_long = 0, body_len = 0, head_len = 0;
     struct timeval tv = { 2, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
@@ -1110,7 +1111,9 @@ static void serve_one(int fd)
                 if (header_value(req, got, "Content-Length", cl, sizeof cl))
                     for (k = 0; cl[k] >= '0' && cl[k] <= '9' && len < 1000000; k++) len = len * 10 + (cl[k] - '0');
                 too_long = len > HB_BACKUP_MAX;
-                need = (int)(hend - req) + 4 + (too_long ? 0 : len);
+                body_len = len;
+                head_len = (int)(hend - req) + 4;
+                need = head_len + (too_long ? 0 : len);
             }
         }
         if (need >= 0 && got >= need) break;
@@ -1121,8 +1124,20 @@ static void serve_one(int fd)
         if (http_gameicon_id(req, got, gid, sizeof gid) && send_gameicon(fd, gid)) return;
     }
     if (too_long) {
-        /* Only an uploaded backup has a body: do not parse a cut one (review 8). */
-        log_line("http: request body over %d bytes refused (413)", HB_BACKUP_MAX);
+        /* Only an uploaded backup has a body: do not parse a cut one (review 8).
+         * Read the rest of it first, and drop it: closing with unread data
+         * makes the kernel send a reset, and the browser then sees status 0
+         * instead of this 413. Capped at 8 MB and 5 s. */
+        long left = (long)body_len - (got - head_len), deadline = now_ms() + 5000, drained = 0;
+        if (left > 8L * 1024 * 1024) left = 8L * 1024 * 1024;
+        while (left > 0 && now_ms() < deadline) {
+            int r = (int)recv(fd, req, left < (long)sizeof req ? (size_t)left : sizeof req, 0);
+            if (r <= 0) break;
+            left -= r;
+            drained += r;
+        }
+        if (left > 0) log_line("http: 413 body not fully read (%ld bytes left), the browser may see a reset", left);
+        log_line("http: request body over %d bytes refused (413), %ld bytes read and dropped", HB_BACKUP_MAX, drained);
         n = respond(out, (int)sizeof out, 413, "application/json", "{\"error\":\"backup too large\"}", 28);
     } else
         n = http_handle(g_c, req, got, out, (int)sizeof out);
