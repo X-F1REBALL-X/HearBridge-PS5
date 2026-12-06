@@ -43,8 +43,6 @@ void hci_usb_hint(int streaming, int connecting, int sticky);
  * its VID:PID, names, interfaces (class/subclass/protocol) and endpoints,
  * then close it again. Nothing is sent to any device. Call before
  * hci_usb_open(). Returns the number of nodes listed. */
-/* Candidate ugen nodes for Settings (no root hubs). names[i] is "/dev/ugenX.Y". */
-int hci_usb_list_nodes(char names[][32], int max);
 
 /* One real Bluetooth adapter for Settings: chip-labeled, hubs excluded. */
 struct hci_usb_adapter {
@@ -64,7 +62,6 @@ int hci_usb_survey(void);
  * usb_audio_present stays as OR of both (compat). */
 void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
                         int *esp, char *esp_name, int esp_cap);
-int hci_usb_audio_present(char *name, int name_cap);
 /* Cheap: a hash of the ugen node names in /dev (no device is opened).
  * Changes when a USB device is plugged in or out. */
 unsigned hci_usb_node_sig(void);

@@ -34,7 +34,6 @@ size_t sbc_encoder_frame_bytes(const sbc_encoder *e);
  * Returns the bitpool in use, -1 on error. */
 int    sbc_encoder_set_bitpool(sbc_encoder *e, int bitpool);
 int    sbc_encoder_bitpool(const sbc_encoder *e);
-size_t sbc_encoder_codesize(const sbc_encoder *e); /* PCM bytes per SBC frame */
 int    sbc_encoder_frame_samples(const sbc_encoder *e); /* samples/ch per frame */
 
 #endif

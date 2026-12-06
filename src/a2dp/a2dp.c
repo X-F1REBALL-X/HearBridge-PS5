@@ -351,18 +351,6 @@ void a2dp_close(a2dp_session *s)
     free(s);
 }
 
-int a2dp_controller_ok(const a2dp_session *s)
-{
-    return s && s->have_addr;
-}
-
-int a2dp_local_addr(const a2dp_session *s, unsigned char out[6])
-{
-    if (!s || !s->have_addr || !out) return 0;
-    memcpy(out, s->bdaddr, 6);
-    return 1;
-}
-
 /* Inquiry Result (0x02) / with RSSI (0x22) carry parameter ARRAYS
  * (Core Vol 4 Part E 7.7.2 / 7.7.33): all addrs, then all PSRMs, ...
  * Converted to our 14-byte record: addr6 psrm res cod3 clk2 rssi. */
@@ -735,14 +723,6 @@ int a2dp_rank_sinks(const a2dp_inq_dev *found, int n,
     if (!cnt && rank_log_once((const unsigned char *)"\0\0\0\0\0\0", 3))
         log_line("pick: no audio device yet (pairing mode?)");
     return cnt;
-}
-
-int a2dp_pick_sink(const a2dp_inq_dev *found, int n,
-                   const unsigned char prefer_addr[6])
-{
-    int order[A2DP_INQ_MAX];
-    return a2dp_rank_sinks(found, n, prefer_addr, order, A2DP_INQ_MAX) > 0
-           ? order[0] : -1;
 }
 
 static void fire_cmd(hci_t hci, unsigned op, const void *params, int plen)

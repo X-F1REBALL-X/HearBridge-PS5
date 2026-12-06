@@ -1236,29 +1236,6 @@ static void adapter_dedupe_labels(struct hci_usb_adapter *a, int n)
     }
 }
 
-/* Candidate Bluetooth nodes for Settings: every ugen except root hubs.
- * Prefer hci_usb_list_adapters() for the picker (BT-only + chip labels). */
-int hci_usb_list_nodes(char names[][32], int max)
-{
-    char all[HCI_MAX_NODES][32];
-    int n = list_ugen(all, HCI_MAX_NODES), i, outn = 0;
-
-    if (!n) {
-        static const char *const fallback[] = {
-            "/dev/ugen0.2", "/dev/ugen0.3", "/dev/ugen1.2", "/dev/ugen1.3",
-            "/dev/ugen2.2", "/dev/ugen2.3",
-        };
-        for (i = 0; i < (int)(sizeof fallback / sizeof fallback[0]) && n < HCI_MAX_NODES; i++)
-            snprintf(all[n++], sizeof all[0], "%s", fallback[i]);
-    }
-    sort_nodes(all, n);
-    for (i = 0; i < n && outn < max; i++) {
-        if (is_root_hub(all[i])) continue;
-        snprintf(names[outn++], 32, "%s", all[i]);
-    }
-    return outn;
-}
-
 int hci_usb_list_adapters(struct hci_usb_adapter *out, int max)
 {
     char all[HCI_MAX_NODES][32];
@@ -1373,21 +1350,6 @@ unsigned hci_usb_node_sig(void)
     for (i = 0; i < n; i++)
         for (k = 0; names[i][k]; k++) h = (h ^ (unsigned char)names[i][k]) * 16777619u;
     return h ^ (unsigned)n;
-}
-
-int hci_usb_audio_present(char *name, int name_cap)
-{
-    int sony = 0, esp = 0;
-    char sn[48], en[48];
-    sn[0] = en[0] = 0;
-    hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
-    if (name && name_cap > 0) {
-        name[0] = 0;
-        if (sony && sn[0]) snprintf(name, (size_t)name_cap, "%s", sn);
-        else if (esp && en[0]) snprintf(name, (size_t)name_cap, "%s", en);
-        else if (sony || esp) snprintf(name, (size_t)name_cap, "USB Headphones");
-    }
-    return sony || esp;
 }
 
 int hci_usb_survey(void)

@@ -572,11 +572,6 @@ size_t sbc_encoder_frame_bytes(const sbc_encoder *e)
     return e ? e->framelen : 0;
 }
 
-size_t sbc_encoder_codesize(const sbc_encoder *e)
-{
-    return e ? e->codesize : 0;
-}
-
 int sbc_encoder_frame_samples(const sbc_encoder *e)
 {
     return e ? e->samples_per_frame : 0;

@@ -1820,11 +1820,6 @@ unsigned btlink_handle(const btlink *l)
     return l ? l->handle : 0;
 }
 
-const unsigned char *btlink_addr(const btlink *l)
-{
-    return l ? l->addr : NULL;
-}
-
 int btlink_pump(btlink *l, int timeout_ms)
 {
     unsigned char buf[HCI_PKT_MAX];
@@ -2667,11 +2662,6 @@ long btlink_acl_gap_avg(const btlink *l)
 long btlink_tx_dropped(const btlink *l)
 {
     return l ? (long)l->pool.media_dropped : 0;
-}
-
-int btlink_tx_queue_max(void)
-{
-    return MEDIA_Q_MAX;
 }
 
 int btlink_media_cap(const btlink *l)
