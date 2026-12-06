@@ -1025,22 +1025,15 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         /* Our page and our headset ACL only. Not an HCI reset. */
         c->req_reset = 1;
     } else if (!strcmp(path, "/api/rename")) {
-        const char *a = q;
         unsigned char addr[6];
-        char raw[192], clean[64], *p;
+        char astr[32], raw[192], clean[64], *p;
         int k;
-        while (a && *a && strncmp(a, "addr=", 5) != 0) {
-            a = strchr(a, '&');
-            if (a) a++;
-        }
-        if (!a || !a[0]) goto bad;
-        a += 5;
+        if (!query_str_dec(q, "addr", astr, sizeof astr) || strlen(astr) != 17) goto bad;
         for (k = 0; k < 6; k++) {
-            int hi = hexd(a[k * 3]), lo = hexd(a[k * 3 + 1]);
-            if (hi < 0 || lo < 0 || (k < 5 && a[k * 3 + 2] != ':')) goto bad;
+            int hi = hexd(astr[k * 3]), lo = hexd(astr[k * 3 + 1]);
+            if (hi < 0 || lo < 0 || (k < 5 && astr[k * 3 + 2] != ':')) goto bad;
             addr[5 - k] = (unsigned char)(hi * 16 + lo);
         }
-        if (a[17] && a[17] != '&') goto bad;
         raw[0] = 0;
         if (!query_str_dec(q, "name", raw, sizeof raw)) {
             const char *b = NULL;

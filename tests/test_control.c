@@ -940,6 +940,12 @@ int main(int argc, char **argv)
               !strcmp(c.req_rename_name, "AirPods Pro"),
               "rename: query addr + percent-decoded name queued in wire order");
         c.req_rename = 0;
+        post(&c, "/api/rename?addr=AA%3ABB%3ACC%3ADD%3AEE%3AFF&name=AirPods");
+        CHECK(!strncmp(out, "HTTP/1.1 200", 12) && c.req_rename == 1 &&
+              c.req_rename_addr[5] == 0xAA && c.req_rename_addr[0] == 0xFF &&
+              !strcmp(c.req_rename_name, "AirPods"),
+              "rename: percent-encoded colons in addr decoded properly");
+        c.req_rename = 0;
         post_body(&c, "/api/rename?addr=11:22:33:44:55:66", "  Caf\xc3\xa9 Pods  ");
         CHECK(!strncmp(out, "HTTP/1.1 200", 12) && c.req_rename == 1 &&
               c.req_rename_addr[5] == 0x11 && c.req_rename_addr[0] == 0x66 &&

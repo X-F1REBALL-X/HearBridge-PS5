@@ -1589,7 +1589,7 @@ if(!v){var inp=$('savedlist')&&$('savedlist').querySelector('.renin');if(inp)inp
 RENAMING=null;
 if(SAVL)for(var i=0;i<SAVL.length;i++)if(SAVL[i].addr===a){SAVL[i].name=v;if(SAVL[i].current&&S)S.device=v}
 drawSaved();if(S)draw();
-postj('/api/rename?addr='+encodeURIComponent(a),v,function(st){
+postj('/api/rename?addr='+a,v,function(st){
 if(st==200){setTimeout(function(){saved();req('/api/status')},250);setTimeout(function(){saved();req('/api/status')},1200)}
 else{saved();req('/api/status')}})}
 function stOf(){return S?(S.paused?'paused':S.state):''}

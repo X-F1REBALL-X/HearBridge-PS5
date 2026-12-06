@@ -1594,7 +1594,7 @@ static const char HB_WEBPAGE[] =
     "RENAMING=null;\n"
     "if(SAVL)for(var i=0;i<SAVL.length;i++)if(SAVL[i].addr===a){SAVL[i].name=v;if(SAVL[i].current&&S)S.device=v}\n"
     "drawSaved();if(S)draw();\n"
-    "postj('/api/rename?addr='+encodeURIComponent(a),v,function(st){\n"
+    "postj('/api/rename?addr='+a,v,function(st){\n"
     "if(st==200){setTimeout(function(){saved();req('/api/status')},250);setTimeout(function(){saved();req('/api/status')},1200)}\n"
     "else{saved();req('/api/status')}})}\n"
     "function stOf(){return S?(S.paused?'paused':S.state):''}\n"
