@@ -32,12 +32,22 @@ void hb_set_proc_name(const char *name)
         log_line("proc: could not set the process name (errno %d)", errno);
 }
 
+/* The 20-byte name field ends with a NUL (memchr is not an allowed import). */
+static int name_ok(const unsigned char *f)
+{
+    int i;
+    for (i = 0; i < 20; i++) if (!f[i]) return 1;
+    return 0;
+}
+
 long hb_find_pid(const char *name)
 {
     int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 };
     size_t sz = 0;
     unsigned char *buf, *p;
     long found = -1, self = (long)getpid();
+    int rec = 0, matches = 0;
+    static int warned;
 
     if (sysctl(mib, 4, NULL, &sz, NULL, 0) != 0 || !sz) return -1;
     sz += sz / 4;                       /* processes may start meanwhile */
@@ -47,16 +57,31 @@ long hb_find_pid(const char *name)
         return -1;
     }
     /* kinfo_proc as the PS5 kernel lays it out (same offsets klogsrv
-     * uses): ki_structsize at 0, ki_pid at 72, the thread name at 447. */
+     * uses): ki_structsize at 0, ki_pid at 72, the thread name at 447.
+     * Every record must have the same size, at least 467 bytes; anything
+     * else means another layout, and nothing is matched (review 11). */
     for (p = buf; p + 447 + 20 <= buf + sz; ) {
         int len;
         long pid;
         memcpy(&len, p, sizeof len);
-        if (len < 467 || p + len > buf + sz) break;
+        if (!rec) rec = len;
+        if (len < 467 || len != rec || p + len > buf + sz) {
+            if (!warned) {
+                log_line("proc: unexpected process record size %d (first %d), process list not used", len, rec);
+                warned = 1;
+            }
+            found = -1;
+            break;
+        }
         pid = (long)*(pid_t *)(void *)(p + 72);
-        if (pid != self && !strncmp((const char *)p + 447, name, 19)) found = pid;
+        if (pid > 0 && pid != self && name_ok(p + 447) && !strncmp((const char *)p + 447, name, 19)) {
+            if (found < 0) found = pid;
+            matches++;
+        }
         p += len;
     }
+    if (matches > 1)
+        log_line("proc: %d processes named %s, using pid %ld", matches, name, found);
     free(buf);
     return found;
 }
