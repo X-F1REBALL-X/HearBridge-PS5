@@ -261,7 +261,11 @@
       "bkDeleted": "Backup deleted",
       "bkDeleteConfirm": "Delete this backup?",
       "bkDeviceList": "Use Restore to pick a file from this device.",
-      "langHint": "Pick a language for this page."
+      "langHint": "Pick a language for this page.",
+      "unTitle": "Remove HearBridge",
+      "unHint": "Stops HearBridge, removes its home-screen icon and deletes /data/hearbridge (saved headsets, settings, backups on the console). Copies in the usual autoload folders are renamed to .elf.disabled.",
+      "unBtn": "Remove HearBridge",
+      "unConfirm": "Remove HearBridge from this console? Saved headsets and settings are deleted. To turn it back on later, run the ELF twice within 90 seconds."
     },
     "ar": {
       "language": "اللغة",
@@ -472,7 +476,11 @@
       "bkDeleted": "تم حذف النسخة",
       "bkDeleteConfirm": "حذف هذه النسخة؟",
       "bkDeviceList": "استخدم استعادة لاختيار ملف من هذا الجهاز.",
-      "langHint": "اختر لغة لهذه الصفحة."
+      "langHint": "اختر لغة لهذه الصفحة.",
+      "unTitle": "إزالة HearBridge",
+      "unHint": "يوقف HearBridge ويزيل أيقونته من الشاشة الرئيسية ويحذف /data/hearbridge (السماعات المحفوظة والإعدادات والنسخ الاحتياطية على الجهاز). تُعاد تسمية النسخ في مجلدات التشغيل التلقائي المعتادة إلى .elf.disabled.",
+      "unBtn": "إزالة HearBridge",
+      "unConfirm": "إزالة HearBridge من هذا الجهاز؟ ستُحذف السماعات والإعدادات المحفوظة. لإعادة تشغيله لاحقًا، شغّل ملف ELF مرتين خلال 90 ثانية."
     },
     "es": {
       "language": "Idioma",
@@ -683,7 +691,11 @@
       "bkDeleted": "Copia eliminada",
       "bkDeleteConfirm": "¿Eliminar esta copia?",
       "bkDeviceList": "Usa Restaurar para elegir un archivo de este dispositivo.",
-      "langHint": "Elige un idioma para esta página."
+      "langHint": "Elige un idioma para esta página.",
+      "unTitle": "Quitar HearBridge",
+      "unHint": "Detiene HearBridge, quita su icono de la pantalla de inicio y borra /data/hearbridge (auriculares guardados, ajustes y copias en la consola). Las copias en las carpetas de autoarranque habituales pasan a llamarse .elf.disabled.",
+      "unBtn": "Quitar HearBridge",
+      "unConfirm": "¿Quitar HearBridge de esta consola? Se borran los auriculares y ajustes guardados. Para volver a activarlo, ejecuta el ELF dos veces en menos de 90 segundos."
     },
     "fr": {
       "language": "Langue",
@@ -894,7 +906,11 @@
       "bkDeleted": "Sauvegarde supprimée",
       "bkDeleteConfirm": "Supprimer cette sauvegarde ?",
       "bkDeviceList": "Utilise Restaurer pour choisir un fichier sur cet appareil.",
-      "langHint": "Choisissez une langue pour cette page."
+      "langHint": "Choisissez une langue pour cette page.",
+      "unTitle": "Supprimer HearBridge",
+      "unHint": "Arrête HearBridge, retire son icône de l'écran d'accueil et efface /data/hearbridge (casques enregistrés, réglages, sauvegardes sur la console). Les copies dans les dossiers de démarrage auto habituels sont renommées en .elf.disabled.",
+      "unBtn": "Supprimer HearBridge",
+      "unConfirm": "Supprimer HearBridge de cette console ? Les casques et réglages enregistrés seront effacés. Pour le réactiver, lancez l'ELF deux fois en moins de 90 secondes."
     },
     "de": {
       "language": "Sprache",
@@ -1105,7 +1121,11 @@
       "bkDeleted": "Sicherung gelöscht",
       "bkDeleteConfirm": "Diese Sicherung löschen?",
       "bkDeviceList": "Mit Wiederherstellen eine Datei von diesem Gerät wählen.",
-      "langHint": "Wähle eine Sprache für diese Seite."
+      "langHint": "Wähle eine Sprache für diese Seite.",
+      "unTitle": "HearBridge entfernen",
+      "unHint": "Beendet HearBridge, entfernt das Symbol vom Startbildschirm und löscht /data/hearbridge (gespeicherte Kopfhörer, Einstellungen, Sicherungen auf der Konsole). Kopien in den üblichen Autostart-Ordnern werden in .elf.disabled umbenannt.",
+      "unBtn": "HearBridge entfernen",
+      "unConfirm": "HearBridge von dieser Konsole entfernen? Gespeicherte Kopfhörer und Einstellungen werden gelöscht. Zum Wieder-Einschalten das ELF zweimal innerhalb von 90 Sekunden starten."
     },
     "pt": {
       "language": "Idioma",
@@ -1316,7 +1336,11 @@
       "bkDeleted": "Cópia apagada",
       "bkDeleteConfirm": "Apagar esta cópia?",
       "bkDeviceList": "Usa Restaurar para escolher um ficheiro neste dispositivo.",
-      "langHint": "Escolha um idioma para esta página."
+      "langHint": "Escolha um idioma para esta página.",
+      "unTitle": "Remover HearBridge",
+      "unHint": "Para o HearBridge, remove o ícone da tela inicial e apaga /data/hearbridge (fones salvos, ajustes e backups no console). Cópias nas pastas de inicialização automática comuns são renomeadas para .elf.disabled.",
+      "unBtn": "Remover HearBridge",
+      "unConfirm": "Remover o HearBridge deste console? Os fones e ajustes salvos serão apagados. Para reativar, execute o ELF duas vezes em até 90 segundos."
     },
     "ru": {
       "language": "Язык",
@@ -1527,7 +1551,11 @@
       "bkDeleted": "Копия удалена",
       "bkDeleteConfirm": "Удалить эту копию?",
       "bkDeviceList": "Нажми Восстановить, чтобы выбрать файл с этого устройства.",
-      "langHint": "Выберите язык для этой страницы."
+      "langHint": "Выберите язык для этой страницы.",
+      "unTitle": "Удалить HearBridge",
+      "unHint": "Останавливает HearBridge, убирает значок с главного экрана и удаляет /data/hearbridge (сохранённые наушники, настройки, резервные копии на консоли). Копии в обычных папках автозапуска переименовываются в .elf.disabled.",
+      "unBtn": "Удалить HearBridge",
+      "unConfirm": "Удалить HearBridge с этой консоли? Сохранённые наушники и настройки будут удалены. Чтобы включить снова, запустите ELF дважды в течение 90 секунд."
     },
     "ja": {
       "language": "言語",
@@ -1738,7 +1766,11 @@
       "bkDeleted": "バックアップを削除しました",
       "bkDeleteConfirm": "このバックアップを削除しますか？",
       "bkDeviceList": "復元でこの端末のファイルを選びます。",
-      "langHint": "このページの言語を選んでください。"
+      "langHint": "このページの言語を選んでください。",
+      "unTitle": "HearBridgeを削除",
+      "unHint": "HearBridgeを停止し、ホーム画面のアイコンを削除し、/data/hearbridge（保存したヘッドホン、設定、本体上のバックアップ）を消去します。通常の自動起動フォルダ内のコピーは .elf.disabled に名前が変わります。",
+      "unBtn": "HearBridgeを削除",
+      "unConfirm": "この本体からHearBridgeを削除しますか？保存したヘッドホンと設定は消去されます。再び有効にするには、90秒以内にELFを2回実行してください。"
     },
     "zh": {
       "language": "语言",
@@ -1949,7 +1981,11 @@
       "bkDeleted": "备份已删除",
       "bkDeleteConfirm": "删除此备份？",
       "bkDeviceList": "点恢复以选择此设备上的文件。",
-      "langHint": "Pick a language for this page."
+      "langHint": "Pick a language for this page.",
+      "unTitle": "移除 HearBridge",
+      "unHint": "停止 HearBridge，移除主屏幕图标并删除 /data/hearbridge（已保存的耳机、设置和主机上的备份）。常用自动加载文件夹中的副本会被重命名为 .elf.disabled。",
+      "unBtn": "移除 HearBridge",
+      "unConfirm": "要从这台主机移除 HearBridge 吗？已保存的耳机和设置将被删除。以后如需重新启用，请在 90 秒内运行 ELF 两次。"
     },
     "it": {
       "language": "Lingua",
@@ -2160,7 +2196,11 @@
       "bkDeleted": "Backup eliminato",
       "bkDeleteConfirm": "Eliminare questo backup?",
       "bkDeviceList": "Usa Ripristina per scegliere un file su questo dispositivo.",
-      "langHint": "Scegli una lingua per questa pagina."
+      "langHint": "Scegli una lingua per questa pagina.",
+      "unTitle": "Rimuovi HearBridge",
+      "unHint": "Ferma HearBridge, toglie l'icona dalla schermata Home ed elimina /data/hearbridge (cuffie salvate, impostazioni, backup sulla console). Le copie nelle solite cartelle di avvio automatico vengono rinominate in .elf.disabled.",
+      "unBtn": "Rimuovi HearBridge",
+      "unConfirm": "Rimuovere HearBridge da questa console? Cuffie e impostazioni salvate verranno eliminate. Per riattivarlo, avvia l'ELF due volte entro 90 secondi."
     }
   }
 }
