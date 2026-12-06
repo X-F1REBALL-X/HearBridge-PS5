@@ -142,6 +142,7 @@ struct btlink {
 
     unsigned acl_mtu;
     unsigned long frag_pdus;   /* L2CAP frames over the ACL MTU, sent in fragments (#40) */
+    int ncp_warned;            /* "no Number of Completed Packets" said once (#25) */
     acl_pool pool;
     txq_item txq[TXQ_MAX];
     int txq_head, txq_n, txq_media;
@@ -256,6 +257,19 @@ static void tx_flush(btlink *l)
         if (it->media) l->txq_media--;
         l->txq_head = (l->txq_head + 1) % TXQ_MAX;
         l->txq_n--;
+    }
+    if (!l->ncp_warned && l->pool.sent >= 50 && l->pool.cred_evt == 0) {
+        /* #25: on MediaTek after a power cycle the controller stopped
+         * reporting completed packets; everything then runs on the timed
+         * refill, round trips grow and AVDTP setup times out. Say it once
+         * in plain words so a log shows it without reading the counters. */
+        l->ncp_warned = 1;
+        log_line("acl: WARNING no Number of Completed Packets from the controller after %lu packets "
+                 "(%d buffers of %u bytes): credits come from the timer only, expect slow replies",
+                 l->pool.sent, l->pool.limit, l->acl_mtu);
+    } else if (l->ncp_warned == 1 && l->pool.cred_evt > 0) {
+        l->ncp_warned = 2;
+        log_line("acl: Number of Completed Packets seen again (%lu)", l->pool.cred_evt);
     }
     if (now - l->pool.last_stats_ms >= 1000 && l->pool.sent) {
         acl_pool *p = &l->pool;
