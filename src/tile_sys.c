@@ -120,13 +120,30 @@ static void report(tile_report *r)
 
 static int unregister_title(void);
 
-/* 1 installed, 0 not, -1 unknown. AppExists first, appmeta as a fallback. */
+static int exists_once(const tile_ops *ops, int *e)
+{
+    int rc = -1;
+    if (ops->init() == 0) {
+        rc = ops->app_exists(HB_TILE_ID, e);
+        ops->term();
+    }
+    return rc;
+}
+
+/* 1 installed, 0 not, -1 unknown. AppExists with our own rights, then as
+ * ShellCore (newer firmware refuses the first, as tile_register does), then
+ * appmeta as a fallback. */
 static int installed_now(const tile_ops *ops)
 {
     int e = 0, rc = -1;
-    if (ops->app_exists && ops->init && ops->term && ops->init() == 0) {
-        rc = ops->app_exists(HB_TILE_ID, &e);
-        ops->term();
+    if (ops->app_exists && ops->init && ops->term) {
+        rc = exists_once(ops, &e);
+        if (rc != 0) {
+            hb_creds saved;
+            creds_elevate(HB_AUTHID_SHELLCORE, &saved, "tile");
+            rc = exists_once(ops, &e);
+            creds_restore(&saved, "tile");
+        }
     }
     if (rc == 0) return e != 0;
     return meta_exists(HB_TILE_ID) ? 1 : -1;
