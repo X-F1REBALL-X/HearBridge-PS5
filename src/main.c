@@ -3904,25 +3904,10 @@ int main(void)
         /* How did the previous run end? Its last log lines (kept in the append-only
          * log) go into /api/diag, so a payload that died on its own (e.g. when the
          * network dropped) can be diagnosed from the page without FTP. */
-        FILE *pf = fopen(LOG_PATH, "r");
-        if (pf) {
-            char t[360], chunk[2048];
-            size_t got = 0, r;
-            while ((r = fread(chunk, 1, sizeof chunk, pf)) > 0) {     /* keep only the last bytes */
-                if (r >= sizeof t - 1) { memcpy(t, chunk + r - (sizeof t - 1), sizeof t - 1); got = sizeof t - 1; }
-                else {
-                    if (got + r > sizeof t - 1) {
-                        size_t drop = got + r - (sizeof t - 1);
-                        memmove(t, t + drop, got - drop);
-                        got -= drop;
-                    }
-                    memcpy(t + got, chunk, r);
-                    got += r;
-                }
-            }
-            fclose(pf);
-            t[got] = 0;
-            { size_t k; for (k = 0; k < got; k++) if (t[k] == '\n' || t[k] == '\r') t[k] = '|'; }
+        char t[360];
+        int got = log_file_tail(LOG_PATH, t, (int)sizeof t), k;   /* the end only, not the whole file */
+        if (got > 0) {
+            for (k = 0; k < got; k++) if (t[k] == '\n' || t[k] == '\r') t[k] = '|';
             snprintf(prev_tail, sizeof prev_tail, "%s", t);
         }
     }
