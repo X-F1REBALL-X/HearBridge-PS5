@@ -255,6 +255,18 @@ static int status_json(hb_ctl *c, char *o, int max)
         c->game_avail, c->game_id, gname, c->game_profile, c->game_active, c->game_exact, gfrom, c->game_dirty, gl, ev);
 }
 
+/* The reply does not fit the buffer: say so in the log and answer 500,
+ * instead of an empty reply the browser shows as a blank page (review 7). */
+static int too_big(char *out, int max, const char *what, int blen)
+{
+    static const char msg[] = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n"
+                              "Content-Length: 16\r\nConnection: close\r\n\r\nreply too large\n";
+    log_line("http: %s reply of %d bytes does not fit the %d-byte buffer", what ? what : "a", blen, max);
+    if ((int)sizeof msg - 1 > max) return 0;
+    memcpy(out, msg, sizeof msg - 1);
+    return (int)sizeof msg - 1;
+}
+
 static int respond(char *out, int max, int code, const char *ctype,
                    const char *body, int blen)
 {
@@ -266,7 +278,7 @@ static int respond(char *out, int max, int code, const char *ctype,
         "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n"
         "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
         code, reason, ctype, blen);
-    if (n < 0 || n + blen > max) return 0;
+    if (n < 0 || n + blen > max) return too_big(out, max, ctype, blen);
     memcpy(out + n, body, (size_t)blen);
     return n + blen;
 }
@@ -278,7 +290,7 @@ static int respond_cacheable(char *out, int max, const char *ctype, const char *
     int n = snprintf(out, (size_t)max,
         "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
         ctype, blen);
-    if (n < 0 || n + blen > max) return 0;
+    if (n < 0 || n + blen > max) return too_big(out, max, ctype, blen);
     memcpy(out + n, body, (size_t)blen);
     return n + blen;
 }
@@ -303,7 +315,7 @@ static int respond_probe(char *out, int max, const char *ctype, const char *body
         "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n"
         "Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         ctype, blen);
-    if (n < 0 || n + blen > max) return 0;
+    if (n < 0 || n + blen > max) return too_big(out, max, ctype, blen);
     memcpy(out + n, body, (size_t)blen);
     return n + blen;
 }
@@ -541,7 +553,7 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         int n = snprintf(out, (size_t)max, "HTTP/1.1 200 OK\r\nContent-Type: font/woff2\r\nContent-Length: %d\r\n"
                          "Cache-Control: public, max-age=604800\r\nConnection: close\r\n\r\n",
                          (int)sizeof hb_font_woff2);
-        if (n < 0 || n + (int)sizeof hb_font_woff2 > max) return 0;
+        if (n < 0 || n + (int)sizeof hb_font_woff2 > max) return too_big(out, max, "font", (int)sizeof hb_font_woff2);
         memcpy(out + n, hb_font_woff2, sizeof hb_font_woff2);
         return n + (int)sizeof hb_font_woff2;
     }
@@ -560,7 +572,7 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         int il = path[9] == '-' ? (int)sizeof hb_icon_180 : (int)sizeof hb_icon_512;
         int n = snprintf(out, (size_t)max, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: %d\r\n"
                          "Cache-Control: public, max-age=604800\r\nConnection: close\r\n\r\n", il);
-        if (n < 0 || n + il > max) return 0;
+        if (n < 0 || n + il > max) return too_big(out, max, "icon", il);
         memcpy(out + n, ic, (size_t)il);
         return n + il;
     }
@@ -1002,7 +1014,7 @@ static int send_gameicon(int fd, const char *id)
 
 static void serve_one(int fd)
 {
-    static char req[HB_BACKUP_MAX + 4096], out[393216];   /* the page (~230 KB with all languages) */
+    static char req[HB_BACKUP_MAX + 4096], out[HB_HTTP_OUT_MAX];   /* the page (~250 KB with all languages) */
     int got = 0, n, need = -1;
     struct timeval tv = { 2, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);

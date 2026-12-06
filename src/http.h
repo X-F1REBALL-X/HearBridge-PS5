@@ -6,6 +6,8 @@
 
 #define HB_HTTP_PORT 6767   /* 1.4.1: was 8090, which ps5-tailscale also uses (#41) */
 #define HB_HTTP_PORTS 6     /* HB_HTTP_PORT .. +5 */
+/* Reply buffer of the server: the whole page must fit in it. */
+#define HB_HTTP_OUT_MAX 393216
 /* Optional: a number (1024-65535) in this file replaces HB_HTTP_PORT. */
 #define HB_PORT_PATH "/data/hearbridge/port"
 
