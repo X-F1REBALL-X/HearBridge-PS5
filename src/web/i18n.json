@@ -264,7 +264,8 @@
       "langHint": "Pick a language for this page.",
       "boostWarn": "Above 150% the limiter works hard: loud scenes can sound flat or distorted.",
       "fmtTip": "SBC settings. Bitpool: quality, higher is better. Frames/packet: SBC frames in one Bluetooth packet.",
-      "avrcpTip": "Remote control link: headset volume and buttons."
+      "avrcpTip": "Remote control link: headset volume and buttons.",
+      "bkTooBig": "This file is too big to be a HearBridge backup (64 KB max)."
     },
     "ar": {
       "language": "اللغة",
@@ -478,7 +479,8 @@
       "langHint": "اختر لغة لهذه الصفحة.",
       "boostWarn": "فوق 150% يعمل المحدّد بقوة: قد تبدو المشاهد الصاخبة مسطّحة أو مشوّهة.",
       "fmtTip": "إعدادات SBC. Bitpool: الجودة، الأعلى أفضل. Frames/packet: عدد إطارات SBC في حزمة Bluetooth واحدة.",
-      "avrcpTip": "وصلة التحكم عن بُعد: صوت السماعة وأزرارها."
+      "avrcpTip": "وصلة التحكم عن بُعد: صوت السماعة وأزرارها.",
+      "bkTooBig": "هذا الملف أكبر من أن يكون نسخة احتياطية لـ HearBridge (الحد 64 كيلوبايت)."
     },
     "es": {
       "language": "Idioma",
@@ -692,7 +694,8 @@
       "langHint": "Elige un idioma para esta página.",
       "boostWarn": "Por encima del 150% el limitador trabaja mucho: las escenas fuertes pueden sonar planas o distorsionadas.",
       "fmtTip": "Ajustes SBC. Bitpool: calidad, más alto es mejor. Frames/packet: tramas SBC por paquete Bluetooth.",
-      "avrcpTip": "Enlace de control remoto: volumen y botones del auricular."
+      "avrcpTip": "Enlace de control remoto: volumen y botones del auricular.",
+      "bkTooBig": "Este archivo es demasiado grande para ser una copia de HearBridge (máx. 64 KB)."
     },
     "fr": {
       "language": "Langue",
@@ -906,7 +909,8 @@
       "langHint": "Choisissez une langue pour cette page.",
       "boostWarn": "Au-delà de 150 % le limiteur travaille fort : les scènes bruyantes peuvent sembler plates ou saturées.",
       "fmtTip": "Réglages SBC. Bitpool : qualité, plus haut est mieux. Frames/packet : trames SBC par paquet Bluetooth.",
-      "avrcpTip": "Lien de télécommande : volume et boutons du casque."
+      "avrcpTip": "Lien de télécommande : volume et boutons du casque.",
+      "bkTooBig": "Ce fichier est trop gros pour être une sauvegarde HearBridge (64 Ko max)."
     },
     "de": {
       "language": "Sprache",
@@ -1120,7 +1124,8 @@
       "langHint": "Wähle eine Sprache für diese Seite.",
       "boostWarn": "Über 150 % arbeitet der Limiter stark: laute Szenen können flach oder verzerrt klingen.",
       "fmtTip": "SBC-Einstellungen. Bitpool: Qualität, höher ist besser. Frames/packet: SBC-Frames pro Bluetooth-Paket.",
-      "avrcpTip": "Fernbedienungs-Verbindung: Kopfhörer-Lautstärke und Tasten."
+      "avrcpTip": "Fernbedienungs-Verbindung: Kopfhörer-Lautstärke und Tasten.",
+      "bkTooBig": "Diese Datei ist zu groß für eine HearBridge-Sicherung (max. 64 KB)."
     },
     "pt": {
       "language": "Idioma",
@@ -1334,7 +1339,8 @@
       "langHint": "Escolha um idioma para esta página.",
       "boostWarn": "Acima de 150% o limitador trabalha muito: cenas altas podem soar achatadas ou distorcidas.",
       "fmtTip": "Ajustes SBC. Bitpool: qualidade, maior é melhor. Frames/packet: quadros SBC por pacote Bluetooth.",
-      "avrcpTip": "Ligação de controle remoto: volume e botões do fone."
+      "avrcpTip": "Ligação de controle remoto: volume e botões do fone.",
+      "bkTooBig": "Este arquivo é grande demais para ser um backup do HearBridge (máx. 64 KB)."
     },
     "ru": {
       "language": "Язык",
@@ -1548,7 +1554,8 @@
       "langHint": "Выберите язык для этой страницы.",
       "boostWarn": "Выше 150% ограничитель работает в полную силу: громкие сцены могут звучать плоско или с искажениями.",
       "fmtTip": "Настройки SBC. Bitpool: качество, больше лучше. Frames/packet: кадров SBC в одном пакете Bluetooth.",
-      "avrcpTip": "Канал пульта: громкость и кнопки наушников."
+      "avrcpTip": "Канал пульта: громкость и кнопки наушников.",
+      "bkTooBig": "Файл слишком большой для резервной копии HearBridge (не больше 64 КБ)."
     },
     "ja": {
       "language": "言語",
@@ -1762,7 +1769,8 @@
       "langHint": "このページの言語を選んでください。",
       "boostWarn": "150%を超えるとリミッターが強く働き、大きな音の場面が平坦になったり歪んだりすることがあります。",
       "fmtTip": "SBCの設定。Bitpool：音質、高いほど良い。Frames/packet：Bluetoothパケット1つあたりのSBCフレーム数。",
-      "avrcpTip": "リモコン接続：ヘッドホンの音量とボタン。"
+      "avrcpTip": "リモコン接続：ヘッドホンの音量とボタン。",
+      "bkTooBig": "このファイルはHearBridgeのバックアップとしては大きすぎます（最大64 KB）。"
     },
     "zh": {
       "language": "语言",
@@ -1976,7 +1984,8 @@
       "langHint": "Pick a language for this page.",
       "boostWarn": "超过 150% 时限幅器会大幅工作：响亮的场景可能听起来发闷或失真。",
       "fmtTip": "SBC 设置。Bitpool：音质，越高越好。Frames/packet：每个蓝牙数据包中的 SBC 帧数。",
-      "avrcpTip": "遥控链接：耳机音量和按键。"
+      "avrcpTip": "遥控链接：耳机音量和按键。",
+      "bkTooBig": "此文件太大，不是 HearBridge 备份（最大 64 KB）。"
     },
     "it": {
       "language": "Lingua",
@@ -2190,7 +2199,8 @@
       "langHint": "Scegli una lingua per questa pagina.",
       "boostWarn": "Oltre il 150% il limitatore lavora molto: le scene forti possono suonare piatte o distorte.",
       "fmtTip": "Impostazioni SBC. Bitpool: qualità, più alto è meglio. Frames/packet: frame SBC per pacchetto Bluetooth.",
-      "avrcpTip": "Collegamento telecomando: volume e tasti delle cuffie."
+      "avrcpTip": "Collegamento telecomando: volume e tasti delle cuffie.",
+      "bkTooBig": "Questo file è troppo grande per essere un backup di HearBridge (max 64 KB)."
     }
   }
 }

@@ -272,7 +272,7 @@ static int respond(char *out, int max, int code, const char *ctype,
 {
     const char *reason = code == 200 ? "OK" : code == 404 ? "Not Found" :
                          code == 405 ? "Method Not Allowed" : code == 403 ? "Forbidden" :
-                         code == 409 ? "Conflict" :
+                         code == 409 ? "Conflict" : code == 413 ? "Payload Too Large" :
                          code == 500 ? "Internal Server Error" : "Bad Request";
     int n = snprintf(out, (size_t)max,
         "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n"
@@ -1015,7 +1015,7 @@ static int send_gameicon(int fd, const char *id)
 static void serve_one(int fd)
 {
     static char req[HB_BACKUP_MAX + 4096], out[HB_HTTP_OUT_MAX];   /* the page (~250 KB with all languages) */
-    int got = 0, n, need = -1;
+    int got = 0, n, need = -1, too_long = 0;
     struct timeval tv = { 2, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
@@ -1035,7 +1035,8 @@ static void serve_one(int fd)
                 int len = 0, k;
                 if (header_value(req, got, "Content-Length", cl, sizeof cl))
                     for (k = 0; cl[k] >= '0' && cl[k] <= '9' && len < 1000000; k++) len = len * 10 + (cl[k] - '0');
-                need = (int)(hend - req) + 4 + (len > HB_BACKUP_MAX ? 0 : len);
+                too_long = len > HB_BACKUP_MAX;
+                need = (int)(hend - req) + 4 + (too_long ? 0 : len);
             }
         }
         if (need >= 0 && got >= need) break;
@@ -1045,7 +1046,12 @@ static void serve_one(int fd)
         char gid[16];
         if (http_gameicon_id(req, got, gid, sizeof gid) && send_gameicon(fd, gid)) return;
     }
-    n = http_handle(g_c, req, got, out, (int)sizeof out);
+    if (too_long) {
+        /* Only an uploaded backup has a body: do not parse a cut one (review 8). */
+        log_line("http: request body over %d bytes refused (413)", HB_BACKUP_MAX);
+        n = respond(out, (int)sizeof out, 413, "application/json", "{\"error\":\"backup too large\"}", 28);
+    } else
+        n = http_handle(g_c, req, got, out, (int)sizeof out);
     {
         int stop;
         CTL_LOCK(g_c);

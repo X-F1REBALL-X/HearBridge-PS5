@@ -1797,11 +1797,11 @@ if(BKW=='device'){postj('/api/backup?where=download',null,function(st,j,txt){if(
 try{var blob=new Blob([txt||JSON.stringify(j)],{type:'application/json'}),a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download='hearbridge-backup.json';document.body.appendChild(a);a.click();
 setTimeout(function(){URL.revokeObjectURL(u);a.parentNode.removeChild(a)},1000);bkMsg(t('bkDownloaded'),'good')}catch(e){bkMsg(t('bkFail'),'bad')}});return}
 postj('/api/backup?where='+BKW,null,function(st,j){if(st==200&&j&&j.ok){bkMsg(t('bkSaved').replace('%s',j.name),'good');bkLoadList()}else if(st==409)bkMsg(t('bkNoUsb'),'bad');else bkMsg(t('bkFail'),'bad')})};
-function bkRestored(st,j){if(st==200&&j&&j.ok){bkMsg(t('bkRestored'),'good');bkLoadList();saved()}else bkMsg(t('bkFail'),'bad')}
+function bkRestored(st,j){if(st==200&&j&&j.ok){bkMsg(t('bkRestored'),'good');bkLoadList();saved()}else if(st==413)bkMsg(t('bkTooBig'),'bad');else bkMsg(t('bkFail'),'bad')}
 $('rsdo').onclick=function(){bkMode='restore';bkModeUI();bkMsg('');
 if(BKW=='device'){$('bkfile').value='';$('bkfile').click();return}
 bkLoadList();bkMsg(t('bkPick'))};
-$('bkfile').onchange=function(){var f=this.files&&this.files[0];if(!f)return;if(!confirm(t('restoreConfirm')))return;
+$('bkfile').onchange=function(){var f=this.files&&this.files[0];if(!f)return;if(f.size>65536){bkMsg(t('bkTooBig'),'bad');return}if(!confirm(t('restoreConfirm')))return;
 var r=new FileReader();r.onload=function(){bkMsg('…');postj('/api/restore?where=upload',r.result,bkRestored)};r.readAsText(f)};
 /* latency: estimate from the stream loop (see hb_latency_estimate) */
 var busyL=0,latT=0,latAck=-1,latTouch=0,LATCOL=['var(--b0)','var(--b1)','var(--b3)','var(--b4)'];
