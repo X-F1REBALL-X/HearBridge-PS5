@@ -92,6 +92,25 @@ int main(int argc, char **argv)
     CHECK(same(sd, rd, "paired.ini") && same(sd, rd, "headset.ini") && same(sd, rd, "gain") &&
           same(sd, rd, "games.txt") && same(sd, rd, "prefs/AC800A123456.txt"), "restored files match byte for byte");
     CHECK(hb_backup_restore(rd, dd, "../state/paired.ini") < 0, "restore: only our backup names");
+    {
+        /* A full games.txt (128 profiles, ~19 KB) goes through whole; a file
+         * over the limit stops the backup instead of being cut short. */
+        static char big[HB_BACKUP_FILE_MAX + 2048];
+        int k, len = 0;
+        for (k = 0; k < 128; k++)
+            len += snprintf(big + len, sizeof big - (size_t)len,
+                            "PPSA%05d hs=AC:80:0A:12:34:56 eq=on eq_db=-12,-12,-12,-12,-12 gain=500 hs_vol=127 night=1 name=A long game title for test %d\n",
+                            k, k);
+        put(sd, "games.txt", big);
+        CHECK(len > 8192 && len < HB_BACKUP_FILE_MAX, "games.txt with 128 profiles is bigger than the old 8 KB limit");
+        CHECK(hb_backup_save(sd, dd, "1.2.0", 1791598500L, nm, sizeof nm), "save with a full games.txt");
+        CHECK(hb_backup_restore(rd, dd, nm) == 5 && same(sd, rd, "games.txt"), "full games.txt restored byte for byte");
+        memset(big, 'x', sizeof big - 1);
+        big[sizeof big - 1] = 0;
+        put(sd, "games.txt", big);
+        CHECK(hb_backup_make(sd, "1.2.0", 1791598560L, json, (int)sizeof json) < 0, "an oversized file stops the backup, nothing is cut");
+        put(sd, "games.txt", "PPSA01325\tASTRO BOT\teq=on\n");
+    }
 
     idx[0] = 0;
     for (i = 0; i < HB_BACKUP_KEEP + 5; i++) {

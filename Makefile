@@ -236,7 +236,7 @@ test-gameprof:
 
 test-backup:
 	@mkdir -p $(BUILD)/host
-	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc tests/test_backup.c src/backup.c -o $(BUILD)/host/test_backup
+	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc tests/test_backup.c src/backup.c src/log.c src/util.c -o $(BUILD)/host/test_backup
 	$(BUILD)/host/test_backup $(BUILD)/host/backup
 
 test-hfp:

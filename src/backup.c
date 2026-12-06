@@ -1,5 +1,6 @@
 /* Developed by X-F1REBALL-X. */
 #include "backup.h"
+#include "log.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -267,16 +268,20 @@ int hb_backup_index_add(const char *old, const char *name, char *out, int max)
 
 /* ---- files ---------------------------------------------------------- */
 
+/* Whole file into buf. -1 = no file, -2 = bigger than buf (never cut a
+ * settings file short: a cut games.txt lost profiles on restore). */
 static int read_all(const char *path, char *buf, int max)
 {
     FILE *f = fopen(path, "r");
-    int n;
+    int n, more;
+    char extra;
     if (!f) return -1;
     n = (int)fread(buf, 1, (size_t)(max - 1), f);
+    more = n == max - 1 && fread(&extra, 1, 1, f) == 1;
     fclose(f);
     if (n < 0) n = 0;
     buf[n] = 0;
-    return n;
+    return more ? -2 : n;
 }
 
 static int write_atomic(const char *path, const char *d, int n)
@@ -321,6 +326,10 @@ int hb_backup_make(const char *sd, const char *ver, long t, char *json, int jmax
     for (i = 0; i < (int)(sizeof fixed / sizeof fixed[0]); i++) {
         snprintf(path, sizeof path, "%s/%s", sd, fixed[i]);
         n = read_all(path, texts[nf], HB_BACKUP_FILE_MAX + 1);
+        if (n == -2) {
+            log_line("backup: %s is over %d bytes, backup not made", fixed[i], HB_BACKUP_FILE_MAX);
+            return -1;
+        }
         if (n < 0) continue;
         snprintf(f[nf].name, sizeof f[nf].name, "%s", fixed[i]);
         f[nf].text = texts[nf];
@@ -341,6 +350,10 @@ int hb_backup_make(const char *sd, const char *ver, long t, char *json, int jmax
     for (i = 0; i < np && nf < HB_BACKUP_FILES; i++) {
         snprintf(path, sizeof path, "%.120s/%.31s", sd, pn[i]);
         n = read_all(path, texts[nf], HB_BACKUP_FILE_MAX + 1);
+        if (n == -2) {
+            log_line("backup: %s is over %d bytes, backup not made", pn[i], HB_BACKUP_FILE_MAX);
+            return -1;
+        }
         if (n < 0) continue;
         snprintf(f[nf].name, sizeof f[nf].name, "%.31s", pn[i]);
         f[nf].text = texts[nf];
