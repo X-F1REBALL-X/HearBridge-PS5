@@ -53,14 +53,19 @@ test-control:
 	@mkdir -p $(BUILD)/host
 	python3 scripts/gen_webpage.py src/web/index.html $(BUILD)/host/webpage.h src/web/i18n.json
 	cmp -s $(BUILD)/host/webpage.h src/webpage.h || (echo "src/webpage.h is stale: make webpage"; false)
+	python3 scripts/gen_webpage_gz.py src/web/index.html $(BUILD)/host/webpage_gz.h src/web/i18n.json >/dev/null
+	grep '^#define HB_PAGE' $(BUILD)/host/webpage_gz.h > $(BUILD)/host/gz_new.txt; grep '^#define HB_PAGE' src/webpage_gz.h > $(BUILD)/host/gz_old.txt
+	cmp -s $(BUILD)/host/gz_new.txt $(BUILD)/host/gz_old.txt || (echo "src/webpage_gz.h is stale: make webpage"; false)
 	python3 scripts/gen_font.py assets/fonts/inter-latin.woff2 $(BUILD)/host/font_woff2.h
 	cmp -s $(BUILD)/host/font_woff2.h src/font_woff2.h || (echo "src/font_woff2.h is stale: make webpage"; false)
 	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -DHB_HTTP_HOST_TEST -Isrc -Isrc/a2dp -Isrc/bt tests/test_control.c src/bt/adapter_pref.c src/bt/blocklist.c src/http.c src/gameprof.c src/bt/btchip.c src/diag.c src/ctl.c src/gain.c src/a2dp/eq.c src/a2dp/rate.c src/a2dp/avrcp.c src/a2dp/sdp_server.c src/backup.c -lpthread -lm -o $(BUILD)/host/test_control
 	$(BUILD)/host/test_control $(BUILD)/host/status.json
 	python3 -c "import json;d=json.load(open('$(BUILD)/host/status.json'));print('ok   status JSON parses,', len(d), 'keys')"
+	python3 -c "import gzip,sys;g=gzip.decompress(open('$(BUILD)/host/status.json.page.gz','rb').read());p=open('$(BUILD)/host/status.json.page.html','rb').read();ok=g==p;print(('ok   ' if ok else 'FAIL ')+'gzip page unpacks to the plain page with the token');sys.exit(0 if ok else 1)"
 
 webpage:
 	python3 scripts/gen_webpage.py
+	python3 scripts/gen_webpage_gz.py
 	python3 scripts/gen_font.py assets/fonts/inter-latin.woff2 src/font_woff2.h
 	python3 scripts/gen_appicon.py assets/icon0.png src/app_icon.h
 

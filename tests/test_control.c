@@ -111,6 +111,27 @@ int main(int argc, char **argv)
         const char *b = strstr(out, "\r\n\r\n");
         if (f && b) { fwrite(b + 4, 1, (size_t)(out + n - (b + 4)), f); fclose(f); }
     }
+    {
+        /* gzip page (section 4): written next to the status file, checked by
+         * the Makefile with python's gzip against the plain page. */
+        static char plain[HB_HTTP_OUT_MAX];
+        char rq[] = "GET / HTTP/1.1\r\nAccept-Encoding: gzip, deflate\r\n\r\n";
+        int pn = get(&c, "/"), gn;
+        const char *b = strstr(out, "\r\n\r\n");
+        memcpy(plain, out, (size_t)pn);
+        gn = http_handle(&c, rq, (int)strlen(rq), out, (int)sizeof out);
+        CHECK(gn > 0 && strstr(out, "Content-Encoding: gzip") && gn < pn / 2, "GET / with Accept-Encoding gzip: compressed page");
+        CHECK(!strstr(plain, "Content-Encoding"), "GET / without Accept-Encoding: plain page");
+        if (argc > 1 && b) {
+            char p1[512], p2[512];
+            const char *pb = strstr(plain, "\r\n\r\n"), *gb = strstr(out, "\r\n\r\n");
+            FILE *f;
+            snprintf(p1, sizeof p1, "%s.page.html", argv[1]);
+            snprintf(p2, sizeof p2, "%s.page.gz", argv[1]);
+            if (pb && (f = fopen(p1, "wb"))) { fwrite(pb + 4, 1, (size_t)(plain + pn - (pb + 4)), f); fclose(f); }
+            if (gb && (f = fopen(p2, "wb"))) { fwrite(gb + 4, 1, (size_t)(out + gn - (gb + 4)), f); fclose(f); }
+        }
+    }
     post(&c, "/api/volume?pct=250");
     CHECK(c.gain_pct == 250 && c.gain_dirty, "volume 250% set + marked for saving");
     post(&c, "/api/volume?pct=999");

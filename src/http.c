@@ -3,6 +3,7 @@
  * stream loop applies the requests. Developed by X-F1REBALL-X. */
 #include "http.h"
 #include "webpage.h"
+#include "webpage_gz.h"
 #include "start_html.h"
 #include "tile.h"
 #include "font_woff2.h"
@@ -69,6 +70,24 @@ static void json_esc(char *o, size_t max, const char *s)
 }
 
 /* Value of header `name` (case-insensitive) into v; 1 if present. */
+/* CRC-32 (gzip), continued from crc like zlib's crc32(). */
+static unsigned crc32_more(unsigned crc, const unsigned char *p, size_t n)
+{
+    static unsigned t[256];
+    unsigned c;
+    size_t i;
+    if (!t[1]) {
+        unsigned k, j;
+        for (k = 0; k < 256; k++) {
+            for (c = k, j = 0; j < 8; j++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[k] = c;
+        }
+    }
+    c = crc ^ 0xFFFFFFFFu;
+    for (i = 0; i < n; i++) c = t[(c ^ p[i]) & 0xFF] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
 static int header_value(const char *req, int reqlen, const char *name, char *v, size_t vmax)
 {
     size_t nl = strlen(name);
@@ -505,6 +524,36 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
     if (q) *q++ = 0;
 
     if (!strcmp(path, "/") || !strcmp(path, "/index.html")) {
+        char ae[128];
+        /* gzip when the browser takes it: about 66 KB instead of 250 KB.
+         * Only if webpage_gz.h matches this page (else the plain page). */
+        static int gz_ok = -1;     /* webpage_gz.h belongs to this page: checked once */
+        if (gz_ok < 0) {
+            gz_ok = HB_PAGE_GZ_LEN == (int)sizeof HB_WEBPAGE - 1 &&
+                    !memcmp(HB_WEBPAGE + HB_PAGE_GZ_SLOT_AT, HB_TOKEN_SLOT, sizeof HB_TOKEN_SLOT - 1) &&
+                    crc32_more(0, (const unsigned char *)HB_WEBPAGE, HB_PAGE_GZ_SLOT_AT) == HB_PAGE_GZ_CRC_A;
+            if (!gz_ok) log_line("http: webpage_gz.h does not match the page, sending it uncompressed");
+        }
+        if (gz_ok && header_value(req, reqlen, "Accept-Encoding", ae, sizeof ae) && strstr(ae, "gzip")) {
+            const unsigned char *rest = (const unsigned char *)HB_WEBPAGE + HB_PAGE_GZ_SLOT_AT + HB_TOKEN_LEN;
+            int blen = (int)sizeof HB_PAGE_GZ_A + HB_TOKEN_LEN + (int)sizeof HB_PAGE_GZ_B + 8, k;
+            unsigned crc = crc32_more(HB_PAGE_GZ_CRC_A, (const unsigned char *)c->token, HB_TOKEN_LEN);
+            unsigned isz = (unsigned)HB_PAGE_GZ_LEN;
+            int n = snprintf(out, (size_t)max, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                             "Content-Encoding: gzip\r\nVary: Accept-Encoding\r\nContent-Length: %d\r\n"
+                             "Cache-Control: no-store\r\nConnection: close\r\n\r\n", blen);
+            crc = crc32_more(crc, rest, (size_t)(HB_PAGE_GZ_LEN - HB_PAGE_GZ_SLOT_AT - HB_TOKEN_LEN));
+            if (n < 0 || n + blen > max) return too_big(out, max, "page (gzip)", blen);
+            memcpy(out + n, HB_PAGE_GZ_A, sizeof HB_PAGE_GZ_A);
+            n += (int)sizeof HB_PAGE_GZ_A;
+            memcpy(out + n, c->token, HB_TOKEN_LEN);          /* the stored block */
+            n += HB_TOKEN_LEN;
+            memcpy(out + n, HB_PAGE_GZ_B, sizeof HB_PAGE_GZ_B);
+            n += (int)sizeof HB_PAGE_GZ_B;
+            for (k = 0; k < 4; k++) out[n++] = (char)(crc >> (8 * k));
+            for (k = 0; k < 4; k++) out[n++] = (char)(isz >> (8 * k));
+            return n;
+        }
         /* The page carries this run's token (same length as the slot). */
         int n = respond(out, max, 200, "text/html; charset=utf-8", HB_WEBPAGE,
                         (int)sizeof HB_WEBPAGE - 1);
