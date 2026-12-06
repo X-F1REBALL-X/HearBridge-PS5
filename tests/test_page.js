@@ -461,5 +461,8 @@ calls.length = 0; el('qnight').onclick(); check(calls[0] && /^\/api\/night\?on=[
 }
 check(/@font-face\{font-family:"HB Inter";src:url\(\/font\.woff2\)/.test(html) && /font:1rem\/1\.35 "HB Inter","Bahnschrift"/.test(html) &&
   /\.brand h1\{font-family:"Bahnschrift"/.test(html) && !/https?:\/\/[^"']*\.(woff2?|ttf)/.test(html), 'page: local Inter font with system fallback, title keeps its font');
+check(/data-rename="1"/.test(html) && /class="renin"/.test(html) && /\/api\/rename\?addr=/.test(html) &&
+  /!e\.isComposing&&k!==229/.test(html),
+  'page: inline device rename UI + IME-safe Enter handling present');
 console.log(fails ? `FAILED (${fails})` : 'ALL OK (0 failures)');
 process.exit(fails ? 1 : 0);

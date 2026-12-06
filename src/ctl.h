@@ -128,6 +128,10 @@ typedef struct {
     int lat_normal_ms;     /* last delay estimate at the default 200 ms target, 0 none */
     /* backup / restore */
     int req_reload;        /* restore wrote new settings: reload them */
+    /* device rename (web -> main loop) */
+    int req_rename;                  /* 1 = pending rename */
+    unsigned char req_rename_addr[6]; /* wire-order address (matching paired_find) */
+    char req_rename_name[64];        /* cleaned UTF-8 name */
     char state_dir[64];    /* /data/hearbridge (tests point it elsewhere) */
     char mnt_root[32];     /* /mnt (USB drives at <mnt_root>/usbN) */
     long t0_s;             /* monotonic seconds at ctl_init (uptime base) */

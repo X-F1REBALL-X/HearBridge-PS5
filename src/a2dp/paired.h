@@ -17,6 +17,9 @@ int paired_save(const char *path, const headset_ini *list, int n);
 void paired_put(headset_ini *list, int *n, int max, const headset_ini *d);
 /* Removes the entry with this wire-order address. 1 if it was there. */
 int paired_drop(headset_ini *list, int *n, const unsigned char addr[6]);
+/* Renames the entry with this wire-order address. Returns 1 if found and
+ * name is non-empty after UTF-8 cleaning and trimming, else 0. */
+int paired_rename(headset_ini *list, int n, const unsigned char addr[6], const char *name);
 /* Index of the address, or -1. */
 int paired_find(const headset_ini *list, int n, const unsigned char addr[6]);
 /* JSON for the page (no keys): {"devices":[{"addr","name","kind","current"}]}.

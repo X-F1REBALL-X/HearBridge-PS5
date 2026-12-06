@@ -19,6 +19,7 @@
 #include "version.h"
 #include "gameprof.h"
 #include "blocklist.h"
+#include "utf8.h"
 #ifndef HB_HTTP_HOST_TEST
 #include "hcidbg.h"
 #include "acl_track.h"
@@ -132,7 +133,7 @@ static int is_write_path(const char *path)
         "/api/headset", "/api/mute", "/api/tone", "/api/connect", "/api/disconnect",
         "/api/stop", "/api/reset", "/api/latency", "/api/codec", "/api/eq", "/api/clean", "/api/night",
         "/api/hci", "/api/game", "/api/backup", "/api/backup-delete", "/api/restore", "/api/keyvol", "/api/block",
-        "/api/adapter",
+        "/api/adapter", "/api/rename",
     };
     size_t i;
     for (i = 0; i < sizeof w / sizeof w[0]; i++)
@@ -384,6 +385,34 @@ static int query_word(const char *q, const char *key, char *v, int vmax)
     return 0;
 }
 
+static int query_str_dec(const char *q, const char *key, char *out, size_t max)
+{
+    size_t kl = strlen(key);
+    while (q && *q) {
+        if (!strncmp(q, key, kl) && q[kl] == '=') {
+            const char *p = q + kl + 1;
+            size_t n = 0;
+            while (*p && *p != '&' && n + 1 < max) {
+                if (*p == '%' && p[1] && p[2]) {
+                    int hi = hexd(p[1]), lo = hexd(p[2]);
+                    if (hi >= 0 && lo >= 0) {
+                        out[n++] = (char)(hi * 16 + lo);
+                        p += 3;
+                        continue;
+                    }
+                }
+                out[n++] = (*p == '+') ? ' ' : *p;
+                p++;
+            }
+            out[n] = 0;
+            return 1;
+        }
+        q = strchr(q, '&');
+        if (q) q++;
+    }
+    return 0;
+}
+
 /* Backup folder for where=usb|internal; 0 (and "no USB") if none. */
 static int backup_dir(hb_ctl *c, const char *where, char *dir, int max)
 {
@@ -518,7 +547,7 @@ static int http_peer_local(void);
 
 int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
 {
-    char method[8], path[128], *q;
+    char method[8], path[256], *q;
     static char body[32768];   /* status with the saved games list (per headset) */
     int i = 0, j = 0, v, bl, is_api;
 
@@ -995,6 +1024,46 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
     } else if (!strcmp(path, "/api/reset")) {
         /* Our page and our headset ACL only. Not an HCI reset. */
         c->req_reset = 1;
+    } else if (!strcmp(path, "/api/rename")) {
+        const char *a = q;
+        unsigned char addr[6];
+        char raw[192], clean[64], *p;
+        int k;
+        while (a && *a && strncmp(a, "addr=", 5) != 0) {
+            a = strchr(a, '&');
+            if (a) a++;
+        }
+        if (!a || !a[0]) goto bad;
+        a += 5;
+        for (k = 0; k < 6; k++) {
+            int hi = hexd(a[k * 3]), lo = hexd(a[k * 3 + 1]);
+            if (hi < 0 || lo < 0 || (k < 5 && a[k * 3 + 2] != ':')) goto bad;
+            addr[5 - k] = (unsigned char)(hi * 16 + lo);
+        }
+        if (a[17] && a[17] != '&') goto bad;
+        raw[0] = 0;
+        if (!query_str_dec(q, "name", raw, sizeof raw)) {
+            const char *b = NULL;
+            int bi, blen;
+            for (bi = 0; bi + 3 < reqlen; bi++)
+                if (req[bi] == '\r' && req[bi + 1] == '\n' && req[bi + 2] == '\r' && req[bi + 3] == '\n') {
+                    b = req + bi + 4;
+                    break;
+                }
+            blen = b ? reqlen - (int)(b - req) : 0;
+            if (blen > 0) {
+                if (blen >= (int)sizeof raw) blen = (int)sizeof raw - 1;
+                memcpy(raw, b, (size_t)blen);
+                raw[blen] = 0;
+            }
+        }
+        hb_utf8_copy(clean, sizeof clean, raw, strlen(raw));
+        p = clean;
+        while (*p == ' ') p++;
+        if (!*p) goto bad;
+        memcpy(c->req_rename_addr, addr, 6);
+        snprintf(c->req_rename_name, sizeof c->req_rename_name, "%s", p);
+        c->req_rename = 1;
     } else {
         CTL_UNLOCK(c);
         return respond(out, max, 404, "application/json", "{\"error\":\"unknown\"}", 19);

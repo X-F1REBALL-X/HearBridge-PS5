@@ -123,6 +123,24 @@ int main(void)
         m = paired_load(path, R, PAIRED_MAX);
         CHECK(m == 1 && !strcmp(R[0].name, "ok"), "load skips broken entries");
     }
+    /* Rename */
+    {
+        unsigned char unknown[6] = { 9, 9, 9, 9, 9, 9 };
+        unsigned char a1[6] = { 0xA1, 0x11, 0x12, 0x13, 0x14, 0x15 };
+        n = 0;
+        h = mk(0xA1, "AirPods - Find My", 0x240418); paired_put(L, &n, PAIRED_MAX, &h);
+        h = mk(0xB2, "Other", 0x240404); paired_put(L, &n, PAIRED_MAX, &h);
+        CHECK(paired_rename(L, n, a1, "  AirPods\r\n ") == 1 &&
+              !strcmp(L[1].name, "AirPods") && L[1].cod == 0x240418 && L[1].link_key[0] == 0xA1,
+              "rename: trims whitespace/controls, preserves order, cod, and key");
+        CHECK(paired_rename(L, n, a1, "Caf\xc3\xa9 Pods") == 1 &&
+              !strcmp(L[1].name, "Caf\xc3\xa9 Pods"), "rename: keeps valid UTF-8");
+        CHECK(paired_rename(L, n, a1, "   \r\n\t ") == 0 && !strcmp(L[1].name, "Caf\xc3\xa9 Pods"),
+              "rename: blank/control-only rejected without clearing name");
+        CHECK(paired_rename(L, n, unknown, "X") == 0, "rename: unknown address -> 0");
+        CHECK(paired_save(path, L, n) && paired_load(path, R, PAIRED_MAX) == 2 &&
+              !strcmp(R[1].name, "Caf\xc3\xa9 Pods"), "rename: survives save/load round-trip");
+    }
     unlink(path);
     printf(fails ? "FAILED (%d)\n" : "ALL OK (0 failures)\n", fails);
     return fails != 0;
