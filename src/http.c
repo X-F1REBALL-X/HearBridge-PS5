@@ -742,25 +742,8 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
     if (!strcmp(path, "/api/backups") || !strcmp(path, "/api/backup") || !strcmp(path, "/api/backup-delete") || !strcmp(path, "/api/restore"))
         return backup_api(c, path, q, req, reqlen, out, max);
 
-    /* USB Audio probe outside the ctl lock (ugen ioctls can block). */
-    if (!strcmp(path, "/api/status")) {
-        int sony = 0, esp = 0;
-        char sn[48], en[48];
-        sn[0] = en[0] = 0;
-#ifndef HB_HTTP_HOST_TEST
-        hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
-#endif
-        CTL_LOCK(c);
-        c->usb_sony = sony;
-        c->usb_esp = esp;
-        c->usb_audio = sony || esp;
-        snprintf(c->usb_sony_name, sizeof c->usb_sony_name, "%s", sony ? sn : "");
-        snprintf(c->usb_esp_name, sizeof c->usb_esp_name, "%s", esp ? en : "");
-        snprintf(c->usb_audio_name, sizeof c->usb_audio_name, "%s",
-                 sony && sn[0] ? sn : esp && en[0] ? en : "");
-        CTL_UNLOCK(c);
-    }
-
+    /* USB headphones: published by the main program's USB watcher (it
+     * scans on plug changes and every 15 s), never scanned per poll. */
     CTL_LOCK(c);
     if (!strcmp(path, "/api/status")) {
         char ua[96];

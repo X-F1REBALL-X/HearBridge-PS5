@@ -2111,6 +2111,31 @@ static void *rest_thread(void *arg)
     }
     return NULL;
 }
+static void usb_audio_refresh(int force);
+
+/* USB watcher: a /dev listing every second (no device opened), the full
+ * USB headphone scan only when that changes or every 15 s. */
+static pthread_t g_usb_thr;
+static int g_usb_thr_up;
+static void *usb_thread(void *arg)
+{
+    unsigned sig = 0;
+    long last = 0;
+    int i;
+    (void)arg;
+    while (!g_game_quit && !hb_stop_requested()) {
+        unsigned s = hci_usb_node_sig();
+        long now = now_ms();
+        if (s != sig || now - last >= 15000) {
+            sig = s;
+            last = now;
+            usb_audio_refresh(0);
+        }
+        for (i = 0; i < 4 && !g_game_quit; i++) usleep(250 * 1000);
+    }
+    return NULL;
+}
+
 static void *game_thread(void *arg)
 {
     char last[16] = "";
@@ -3699,6 +3724,36 @@ static void refresh_adapter_picks(void)
     CTL_UNLOCK(&g_ctl);
 }
 
+/* USB headphones (Sony dock / headset, ESP32 sink). Scanned here, off the
+ * page's 1 s status poll: the scan opens every ugen node and uses ep0, the
+ * pipe HCI commands go over. Published under the lock; logged on change
+ * (or always with force). */
+static void usb_audio_refresh(int force)
+{
+    int sony = 0, esp = 0, changed;
+    char sn[48] = "", en[48] = "";
+    hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
+    if (!sony) sn[0] = 0;
+    if (!esp) en[0] = 0;
+    CTL_LOCK(&g_ctl);
+    changed = g_ctl.usb_sony != sony || g_ctl.usb_esp != esp ||
+              strcmp(g_ctl.usb_sony_name, sn) || strcmp(g_ctl.usb_esp_name, en);
+    g_ctl.usb_sony = sony;
+    g_ctl.usb_esp = esp;
+    g_ctl.usb_audio = sony || esp;
+    snprintf(g_ctl.usb_sony_name, sizeof g_ctl.usb_sony_name, "%s", sn);
+    snprintf(g_ctl.usb_esp_name, sizeof g_ctl.usb_esp_name, "%s", en);
+    snprintf(g_ctl.usb_audio_name, sizeof g_ctl.usb_audio_name, "%s",
+             sony && sn[0] ? sn : esp && en[0] ? en : "");
+    CTL_UNLOCK(&g_ctl);
+    if (changed || force) {
+        if (sony || esp)
+            log_line("usb-audio: sony=%d (%s) esp=%d (%s)", sony, sn[0] ? sn : "-", esp, en[0] ? en : "-");
+        else
+            log_line("usb-audio: none");
+    }
+}
+
 static void note_adapter(void)
 {
     int i, vid = -1, pid = -1;
@@ -3714,24 +3769,8 @@ static void note_adapter(void)
         g_ctl.chip_vid = -1;
         g_ctl.chip_pid = -1;
     }
-    {
-        int sony = 0, esp = 0;
-        char sn[48], en[48];
-        sn[0] = en[0] = 0;
-        hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
-        g_ctl.usb_sony = sony;
-        g_ctl.usb_esp = esp;
-        g_ctl.usb_audio = sony || esp;
-        snprintf(g_ctl.usb_sony_name, sizeof g_ctl.usb_sony_name, "%s", sony ? sn : "");
-        snprintf(g_ctl.usb_esp_name, sizeof g_ctl.usb_esp_name, "%s", esp ? en : "");
-        snprintf(g_ctl.usb_audio_name, sizeof g_ctl.usb_audio_name, "%s",
-                 sony && sn[0] ? sn : esp && en[0] ? en : "");
-        if (sony || esp)
-            log_line("usb-audio: sony=%d (%s) esp=%d (%s)",
-                     sony, sn[0] ? sn : "-", esp, en[0] ? en : "-");
-        else log_line("usb-audio: none");
-    }
     CTL_UNLOCK(&g_ctl);
+    usb_audio_refresh(1);
     log_line("adapter: using %s (%s), pref=%s, %d Bluetooth adapter(s) listed", hci_usb_node(),
              hci_usb_is_external() ? "USB adapter, the console chip is untouched" : "the console's own chip",
              g_ctl.bt_pref, g_ctl.bt_adapters_n);
@@ -4022,6 +4061,7 @@ int main(void)
     (void)hb_rest_sys_avail();
     g_game_thr_up = pthread_create(&g_game_thr, NULL, game_thread, NULL) == 0;
     g_rest_thr_up = pthread_create(&g_rest_thr, NULL, rest_thread, NULL) == 0;
+    g_usb_thr_up = pthread_create(&g_usb_thr, NULL, usb_thread, NULL) == 0;
     (void)diag_save();
 
     if (!headset_ini_load(&ini) && !ini.have_addr)
@@ -4369,6 +4409,10 @@ out:
     if (g_rest_thr_up) {
         g_game_quit = 1;
         pthread_join(g_rest_thr, NULL);
+    }
+    if (g_usb_thr_up) {
+        g_game_quit = 1;
+        pthread_join(g_usb_thr, NULL);
     }
     http_stop();
     persist_gain_if_dirty();

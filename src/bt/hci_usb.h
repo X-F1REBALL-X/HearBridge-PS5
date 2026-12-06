@@ -65,5 +65,8 @@ int hci_usb_survey(void);
 void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
                         int *esp, char *esp_name, int esp_cap);
 int hci_usb_audio_present(char *name, int name_cap);
+/* Cheap: a hash of the ugen node names in /dev (no device is opened).
+ * Changes when a USB device is plugged in or out. */
+unsigned hci_usb_node_sig(void);
 
 #endif

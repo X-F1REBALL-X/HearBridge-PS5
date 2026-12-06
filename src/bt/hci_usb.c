@@ -1291,7 +1291,7 @@ void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
 
     n = list_ugen(names, 24);
     for (i = 0; i < n; i++) {
-        static uint8_t cfg[1024];
+        uint8_t cfg[1024];        /* local: callers run on more than one thread */
         char id[128], prod[80];
         struct usb_device_info di;
         int fd, vid = -1, pid = -1, nc, audio, is_esp, is_sony;
@@ -1317,8 +1317,6 @@ void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
             snprintf(prod, sizeof prod, "Sony USB Headphones");
         else
             snprintf(prod, sizeof prod, "%04x:%04x", vid & 0xffff, pid & 0xffff);
-        log_line("usb-audio: %s is %s (%s)", names[i], prod,
-                 is_esp ? "esp" : is_sony ? "sony" : "other");
         if (is_esp && esp) {
             *esp = 1;
             if (esp_name && esp_cap > 0 && !esp_name[0])
@@ -1330,6 +1328,16 @@ void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
         }
         close(fd);
     }
+}
+
+unsigned hci_usb_node_sig(void)
+{
+    char names[24][32];
+    unsigned h = 2166136261u;
+    int n = list_ugen(names, 24), i, k;
+    for (i = 0; i < n; i++)
+        for (k = 0; names[i][k]; k++) h = (h ^ (unsigned char)names[i][k]) * 16777619u;
+    return h ^ (unsigned)n;
 }
 
 int hci_usb_audio_present(char *name, int name_cap)
