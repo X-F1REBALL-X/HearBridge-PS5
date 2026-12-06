@@ -63,11 +63,6 @@ int tile_files_put(const char *root, const char *url,
 /* Delete exactly what tile_files_put created. */
 void tile_files_drop(const char *root);
 
-/* Write param.json, icon0.png and (when html is given) start.html every
- * time, even when they are already identical. 0 on success, -1 on error. */
-int tile_files_write(const char *root, const char *url,
-                     const unsigned char *png, size_t png_len,
-                     const unsigned char *html, size_t html_len);
 
 /* Where the console keeps the metadata of registered titles. */
 #define HB_TILE_APPMETA "/user/appmeta/" HB_TILE_ID
@@ -90,7 +85,7 @@ typedef struct {
 
 /* What tile_install() did, step by step (log line / diagnostics). */
 typedef struct {
-    int files_errno;        /* tile_files_write failed with this errno */
+    int files_errno;        /* tile_files_put failed with this errno */
     int files_failed;
     int legacy_marker;      /* the old marker was present (and removed) */
     unsigned long long authid_before, authid_used;
