@@ -3799,7 +3799,7 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
                 const char *p = node;
                 if (!strncmp(p, "/dev/", 5)) p += 5;
                 snprintf(want, sizeof want, "%s", p);
-                note_event("That USB node is not a Bluetooth adapter");
+                note_event("That USB device is not a Bluetooth adapter. Pick Auto or another adapter.");
                 log_line("reopen: %s did not open as a Bluetooth controller", want);
             }
             continue;
