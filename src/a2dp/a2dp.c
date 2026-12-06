@@ -209,7 +209,17 @@ static void fetch_names(a2dp_session *s, a2dp_inq_dev *devs, int n)
 
         if (d->name[0]) continue;
         /* Only audio devices that would be listed (no TVs) need a name. */
-        if (!d->audio_likely || hb_dev_rank_class(d->cod) < 0) continue;
+        if (!d->audio_likely || hb_dev_rank_class(d->cod) < 0) {
+            /* #32: say so, with the decoded class, so an earbud with an
+             * odd CoD shows up in the log even though it is not listed. */
+            char astr[18];
+            hci_addr_str(d->addr, astr);
+            log_line("inquiry: no name request for %s CoD %06x (major %u minor %#x service bits %#x%s)",
+                     astr, (unsigned)d->cod, (unsigned)((d->cod >> 8) & 0x1F),
+                     (unsigned)((d->cod >> 2) & 0x3F), (unsigned)(d->cod >> 13),
+                     d->audio_likely ? ", class hidden" : ", not audio");
+            continue;
+        }
 
         memcpy(p, d->addr, 6);
         p[6] = 0x01; /* R1 page scan repetition (common default) */
@@ -240,6 +250,11 @@ static void fetch_names(a2dp_session *s, a2dp_inq_dev *devs, int n)
             while ((nEv = hci.ops->next_event(hci.ctx, ev, (int)sizeof ev)) > 0) {
                 /* Remote Name Request Complete 0x07: status, addr6, name */
                 if (ev[0] == 0x07 && nEv >= 9 && same_addr(ev + 3, d->addr)) {
+                    if (ev[2] != 0) {
+                        char astr[18];
+                        hci_addr_str(d->addr, astr);
+                        log_line("inquiry: name request for %s failed, status %#x", astr, ev[2]);
+                    }
                     if (ev[2] == 0 && nEv > 9) {
                         hb_utf8_copy(d->name, A2DP_NAME_MAX, (const char *)ev + 9,
                                      (size_t)(nEv - 9));
@@ -253,7 +268,9 @@ static void fetch_names(a2dp_session *s, a2dp_inq_dev *devs, int n)
             drain_acl(hci);
         }
         if (!got) {
-            log_line("inquiry: no name for device (timeout)");
+            char astr[18];
+            hci_addr_str(d->addr, astr);
+            log_line("inquiry: no name for %s CoD %06x (timeout)", astr, (unsigned)d->cod);
             name_req_cancel(hci, d->addr);
         }
     }
@@ -685,7 +702,9 @@ int a2dp_rank_sinks(const a2dp_inq_dev *found, int n,
             if (rank_log_once(found[i].addr, 1)) {
                 char astr[18];
                 hci_addr_str(found[i].addr, astr);
-                log_line("pick: skip %s CoD %06x (not listed: %s)", astr, (unsigned)found[i].cod,
+                log_line("pick: skip %s CoD %06x major %u minor %#x name \"%s\" (not listed: %s)", astr,
+                         (unsigned)found[i].cod, (unsigned)((found[i].cod >> 8) & 0x1F),
+                         (unsigned)((found[i].cod >> 2) & 0x3F), found[i].name[0] ? found[i].name : "-",
                          found[i].name[0] ? "not headphones/speaker" : "no name yet");
             }
             continue;
