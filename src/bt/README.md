@@ -13,7 +13,6 @@ console's first HCI interface (shared with the system's DualSense stack).
 | `realtek_fw.c` | Realtek ROM-mode patch uploader (`btrtl` formats v1/v2) |
 | `hci_evasm.c` | Reassembles HCI events from interrupt-endpoint chunks |
 | `hci_cmd.c` | Minimal synchronous Command Complete / Status helper |
-| `smp_crypto.c` / `crc32.c` | AES-128, AES-CMAC, SMP f4/f5/f6/g2/ah, CRC-32 (tests in `tests/`) |
 
 Shared `util`, `log` and `lock` live in `src/`.
 
