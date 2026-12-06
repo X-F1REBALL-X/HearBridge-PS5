@@ -58,8 +58,8 @@ int main(int argc, char **argv)
 
     /* Gain: remembered only when the user set it for this headset. */
     hb_prefs_default(&q);
-    CHECK(hb_prefs_gain(&q) == 250 && hb_prefs_hs_volume(&q) == 64,
-          "new headset: gain 250, headset volume 64 (50%)");
+    CHECK(hb_prefs_gain(&q) == 250 && hb_prefs_hs_volume(&q) == -1,
+          "new headset: gain 250, no headset volume sent (headset keeps its own)");
     hb_prefs_parse(&q, "codec=auto\nlatency_ms=200\neq=off\neq_db=0,0,0,0,0\ngain=500\n");
     CHECK(q.gain_pct == 500 && !q.gain_user && hb_prefs_gain(&q) == 250,
           "old file with an automatic gain=500: starts at 250");

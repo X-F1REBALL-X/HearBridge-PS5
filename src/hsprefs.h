@@ -34,7 +34,6 @@ typedef struct {
 /* Start values for a headset the user has not set: software gain in the
  * middle of the slider, headset volume 50 %. */
 #define HB_PREFS_GAIN_DEFAULT 250
-#define HB_PREFS_HS_VOL_DEFAULT 64
 
 void hb_prefs_default(hb_prefs *p);
 /* Adaptive latency on? Files from before it: on unless the user moved the

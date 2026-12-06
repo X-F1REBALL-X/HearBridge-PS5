@@ -747,7 +747,9 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         int sony = 0, esp = 0;
         char sn[48], en[48];
         sn[0] = en[0] = 0;
+#ifndef HB_HTTP_HOST_TEST
         hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
+#endif
         CTL_LOCK(c);
         c->usb_sony = sony;
         c->usb_esp = esp;

@@ -143,7 +143,7 @@ int main(void)
     nout = 0;
     hs_at(&h, "AT+XAPL=054C-0E0E-0100,10\r", -1);
     at_text(&h, 0, t, sizeof t);
-    CHECK(!strcmp(t, "\r\n+XAPL=iPhone,2\r\n\r\nOK\r\n"), "at: XAPL answered (battery reporting)");
+    CHECK(!strcmp(t, "\r\n+XAPL=iPhone,6\r\n\r\nOK\r\n"), "at: XAPL answered (battery and charging state)");
     hs_at(&h, "AT+IPHONEACCEV=2,1,6,2,0\r", -1);
     CHECK(h.battery == 100 && h.battery_src == 1, "battery: exact HF indicator kept over a 10 % step Apple report");
     h.battery_src = 0;     /* a headset that only reports the Apple way */

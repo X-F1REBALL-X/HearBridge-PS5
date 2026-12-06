@@ -28,7 +28,16 @@ function mkEl(tag) {
       return a[0] || null; },
     addEventListener() {},
     removeEventListener() {},
+    classList: {
+      _o: null,
+      has(c) { return (' ' + this._o.className + ' ').indexOf(' ' + c + ' ') >= 0; },
+      add(c) { if (!this.has(c)) this._o.className = (this._o.className + ' ' + c).trim(); },
+      remove(c) { this._o.className = (' ' + this._o.className + ' ').replace(' ' + c + ' ', ' ').trim(); },
+      toggle(c, on) { if (on === undefined) on = !this.has(c); if (on) this.add(c); else this.remove(c); return on; },
+      contains(c) { return this.has(c); },
+    },
   };
+  o.classList._o = o;
   return o;
 }
 function el(id) {
@@ -70,8 +79,13 @@ for (const [id, path] of actions) {
   const c = calls[0];
   check(c && c.m === 'POST' && c.p === path && c.h['X-HB-Token'] === 'deadbeefdeadbeefdeadbeefdeadbeef', `page: ${id} -> POST ${path} with token`);
 }
-calls.length = 0; el('gain').value = 250; el('gain').onchange.call(el('gain'));
-check(calls[0].m === 'POST' && calls[0].p === '/api/volume?pct=250' && calls[0].h['X-HB-Token'], 'page: volume -> POST with token');
+/* 1.4.3: one slider, 0-100 = headset volume, 100-200 = software boost 100-500%. */
+calls.length = 0; el('gain').value = 150; el('gain').onchange.call(el('gain'));
+check(calls.length === 2 && calls[0].m === 'POST' && calls[0].p === '/api/volume?pct=300' && calls[0].h['X-HB-Token'] &&
+      calls[1].p === '/api/headset?vol=127' && calls[1].h['X-HB-Token'], 'page: volume (boost) -> POST with token, headset at max');
+calls.length = 0; el('gain').value = 50; el('gain').onchange.call(el('gain'));
+check(calls.length === 2 && calls[0].p === '/api/volume?pct=100' && calls[1].p === '/api/headset?vol=64',
+      'page: volume below 100% -> headset volume, no boost');
 calls.length = 0; el('hs').value = 100; el('hs').onchange.call(el('hs'));
 check(calls[0].m === 'POST' && calls[0].p === '/api/headset?vol=100' && calls[0].h['X-HB-Token'], 'page: headset volume -> POST with token');
 check(el('latv').textContent === '≈ 187 ms' && el('latt').textContent === '200 ms' && String(el('lat').value) === '200',
@@ -91,8 +105,10 @@ check(calls[0] && calls[0].m === 'POST' && calls[0].p === '/api/latency?ms=150',
   check(main0.indexOf('id="evlog"') < 0 && main0.slice(main0.indexOf('id="hspanel"')).indexOf('id="fmt"') > 0 &&
     pg2.indexOf('class="card logp"') > 0 && pg2.indexOf('id="evlog"') > 0 && html.indexOf('data-i18n="logEmpty"') > 0,
     'page: status merged into the Headset panel, log in Connection');
-  check(main0.indexOf('id="codecs"') < 0 && pg2.indexOf('class="card conn"') > 0 && pg2.indexOf('id="codecs"') > 0 && pg2.indexOf('id="stop"') > 0,
-    'page: connection (adapter, codec, chip, stop) is in Connection');
+  const rail = html.slice(html.indexOf('<aside class="rail"'), html.indexOf('</aside>'));
+  check(main0.indexOf('id="codecs"') < 0 && pg2.indexOf('class="card conn"') > 0 && pg2.indexOf('id="codecs"') > 0 &&
+        rail.indexOf('id="stop"') > 0 && pg2.indexOf('id="stop"') < 0,
+    'page: adapter, codec and chip are in Connection, Stop is in the side menu');
   check(!/id="setbtn"|id="advbtn"|id="advbox"|id="scrim"/.test(html) && /<aside class="rail" id="setm"/.test(html) &&
     html.indexOf('id="setm"') < html.indexOf('<main'), 'page: permanent left menu on every page, no drawer or Details overlay');
 }
@@ -105,7 +121,7 @@ check(calls[0] && calls[0].m === 'POST' && calls[0].p === '/api/latency?ms=150',
         'page: device lists, game profiles and backup stay in their pages');
   check(main.indexOf('id="eq0"') < 0 && pg1s.indexOf('id="eq0"') > 0 && pg1s.indexOf('id="eq4"') > 0 && pg1s.indexOf('id="eqline"') > 0,
         'page: the full equalizer (5 bands + curve) is in Sound & games');
-  check(/id="stop" class="red sm"/.test(pg2s) && pg2s.indexOf('id="chipv"') > 0, 'page: connection has the chip and a small stop button');
+  check(pg2s.indexOf('id="chipv"') > 0 && /id="stop" class="red"/.test(html), 'page: connection shows the chip in use, Stop is a red button');
   const c2 = main.slice(main.indexOf('class="col c2"'));
   check(main.indexOf('id="hspanel"') > 0 && c2.indexOf('id="sndp"') >= 0 && c2.indexOf('id="gain"') > c2.indexOf('id="sndp"') &&
         c2.indexOf('id="lat"') > c2.indexOf('id="gain"') && c2.indexOf('class="quick"') > c2.indexOf('id="lat"'),
@@ -322,7 +338,7 @@ global.hbTest.req('/api/status');
 check(el('gline').style.display === '' && /^Game sound on for ASTRO BOT$/.test(el('gltxt').textContent) && el('gdrop').style.display === '',
   'page: game sound on: main screen says so, Settings can remove it');
 check(el('gupd').disabled === true && el('gupd').className === 'gup', 'page: Update Game Profile is grey while the sound matches the saved profile');
-check(el('gsave').textContent === 'Update Game Profile', 'page: Settings button says Update Game Profile once this headset has one');
+check(el('gsave').textContent === 'Save changes for this game', 'page: Settings button says Save changes for this game once this headset has one');
 calls.length = 0; el('gupd').onclick.call(el('gupd'));
 check(calls.length === 0, 'page: grey Update Game Profile does nothing');
 STATUS.game.dirty = 1;

@@ -1535,7 +1535,7 @@
       "noHs": "Наушники не подключены",
       "adapterShort": "Адаптер",
       "volumeOne": "Громкость",
-      "volumeOneHint": "До 100% — громкость. Выше 100% — boost.",
+      "volumeOneHint": "До 100%: громкость. Выше 100%: усиление (boost).",
       "usbAudio": "USB Headphones",
       "usbConnected": "Connected",
       "usbHint": "Plug in an ESP32-S3, then set Sound → Output to USB Headphones. For Tempest 3D stereo mix.",
