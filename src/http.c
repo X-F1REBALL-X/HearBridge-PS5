@@ -3,6 +3,7 @@
  * stream loop applies the requests. Developed by X-F1REBALL-X. */
 #include "http.h"
 #include "webpage.h"
+#include "webpage_gz.h"
 #include "start_html.h"
 #include "tile.h"
 #include "font_woff2.h"
@@ -20,12 +21,15 @@
 #include "blocklist.h"
 #ifndef HB_HTTP_HOST_TEST
 #include "hcidbg.h"
+#include "acl_track.h"
+#include "btlink.h"
 #endif
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <arpa/inet.h>
 
 /* ---- request handling (pure) ----------------------------------------- */
 
@@ -69,6 +73,24 @@ static void json_esc(char *o, size_t max, const char *s)
 }
 
 /* Value of header `name` (case-insensitive) into v; 1 if present. */
+/* CRC-32 (gzip), continued from crc like zlib's crc32(). */
+static unsigned crc32_more(unsigned crc, const unsigned char *p, size_t n)
+{
+    static unsigned t[256];
+    unsigned c;
+    size_t i;
+    if (!t[1]) {
+        unsigned k, j;
+        for (k = 0; k < 256; k++) {
+            for (c = k, j = 0; j < 8; j++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            t[k] = c;
+        }
+    }
+    c = crc ^ 0xFFFFFFFFu;
+    for (i = 0; i < n; i++) c = t[(c ^ p[i]) & 0xFF] ^ (c >> 8);
+    return c ^ 0xFFFFFFFFu;
+}
+
 static int header_value(const char *req, int reqlen, const char *name, char *v, size_t vmax)
 {
     size_t nl = strlen(name);
@@ -255,18 +277,30 @@ static int status_json(hb_ctl *c, char *o, int max)
         c->game_avail, c->game_id, gname, c->game_profile, c->game_active, c->game_exact, gfrom, c->game_dirty, gl, ev);
 }
 
+/* The reply does not fit the buffer: say so in the log and answer 500,
+ * instead of an empty reply the browser shows as a blank page (review 7). */
+static int too_big(char *out, int max, const char *what, int blen)
+{
+    static const char msg[] = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n"
+                              "Content-Length: 16\r\nConnection: close\r\n\r\nreply too large\n";
+    log_line("http: %s reply of %d bytes does not fit the %d-byte buffer", what ? what : "a", blen, max);
+    if ((int)sizeof msg - 1 > max) return 0;
+    memcpy(out, msg, sizeof msg - 1);
+    return (int)sizeof msg - 1;
+}
+
 static int respond(char *out, int max, int code, const char *ctype,
                    const char *body, int blen)
 {
     const char *reason = code == 200 ? "OK" : code == 404 ? "Not Found" :
                          code == 405 ? "Method Not Allowed" : code == 403 ? "Forbidden" :
-                         code == 409 ? "Conflict" :
+                         code == 409 ? "Conflict" : code == 413 ? "Payload Too Large" :
                          code == 500 ? "Internal Server Error" : "Bad Request";
     int n = snprintf(out, (size_t)max,
         "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n"
         "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
         code, reason, ctype, blen);
-    if (n < 0 || n + blen > max) return 0;
+    if (n < 0 || n + blen > max) return too_big(out, max, ctype, blen);
     memcpy(out + n, body, (size_t)blen);
     return n + blen;
 }
@@ -278,7 +312,7 @@ static int respond_cacheable(char *out, int max, const char *ctype, const char *
     int n = snprintf(out, (size_t)max,
         "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
         ctype, blen);
-    if (n < 0 || n + blen > max) return 0;
+    if (n < 0 || n + blen > max) return too_big(out, max, ctype, blen);
     memcpy(out + n, body, (size_t)blen);
     return n + blen;
 }
@@ -303,7 +337,7 @@ static int respond_probe(char *out, int max, const char *ctype, const char *body
         "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n"
         "Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         ctype, blen);
-    if (n < 0 || n + blen > max) return 0;
+    if (n < 0 || n + blen > max) return too_big(out, max, ctype, blen);
     memcpy(out + n, body, (size_t)blen);
     return n + blen;
 }
@@ -459,6 +493,14 @@ if (!query_word(q, "name", name, sizeof name) || !hb_backup_name_ok(name))
     }
 }
 
+int http_addr_is_console(unsigned peer, const unsigned *own, int n_own)
+{
+    int i;
+    if ((ntohl(peer) >> 24) == 127) return 1;
+    for (i = 0; i < n_own; i++) if (own[i] == peer) return 1;
+    return 0;
+}
+
 int http_gameicon_id(const char *req, int reqlen, char *id, int idmax)
 {
     static const char pre[] = "GET /api/gameicon?id=";
@@ -469,6 +511,10 @@ int http_gameicon_id(const char *req, int reqlen, char *id, int idmax)
     id[k] = 0;
     return hb_game_id_ok(id);
 }
+
+#ifndef HB_HTTP_HOST_TEST
+static int http_peer_local(void);
+#endif
 
 int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
 {
@@ -489,6 +535,36 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
     if (q) *q++ = 0;
 
     if (!strcmp(path, "/") || !strcmp(path, "/index.html")) {
+        char ae[128];
+        /* gzip when the browser takes it: about 66 KB instead of 250 KB.
+         * Only if webpage_gz.h matches this page (else the plain page). */
+        static int gz_ok = -1;     /* webpage_gz.h belongs to this page: checked once */
+        if (gz_ok < 0) {
+            gz_ok = HB_PAGE_GZ_LEN == (int)sizeof HB_WEBPAGE - 1 &&
+                    !memcmp(HB_WEBPAGE + HB_PAGE_GZ_SLOT_AT, HB_TOKEN_SLOT, sizeof HB_TOKEN_SLOT - 1) &&
+                    crc32_more(0, (const unsigned char *)HB_WEBPAGE, HB_PAGE_GZ_SLOT_AT) == HB_PAGE_GZ_CRC_A;
+            if (!gz_ok) log_line("http: webpage_gz.h does not match the page, sending it uncompressed");
+        }
+        if (gz_ok && header_value(req, reqlen, "Accept-Encoding", ae, sizeof ae) && strstr(ae, "gzip")) {
+            const unsigned char *rest = (const unsigned char *)HB_WEBPAGE + HB_PAGE_GZ_SLOT_AT + HB_TOKEN_LEN;
+            int blen = (int)sizeof HB_PAGE_GZ_A + HB_TOKEN_LEN + (int)sizeof HB_PAGE_GZ_B + 8, k;
+            unsigned crc = crc32_more(HB_PAGE_GZ_CRC_A, (const unsigned char *)c->token, HB_TOKEN_LEN);
+            unsigned isz = (unsigned)HB_PAGE_GZ_LEN;
+            int n = snprintf(out, (size_t)max, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+                             "Content-Encoding: gzip\r\nVary: Accept-Encoding\r\nContent-Length: %d\r\n"
+                             "Cache-Control: no-store\r\nConnection: close\r\n\r\n", blen);
+            crc = crc32_more(crc, rest, (size_t)(HB_PAGE_GZ_LEN - HB_PAGE_GZ_SLOT_AT - HB_TOKEN_LEN));
+            if (n < 0 || n + blen > max) return too_big(out, max, "page (gzip)", blen);
+            memcpy(out + n, HB_PAGE_GZ_A, sizeof HB_PAGE_GZ_A);
+            n += (int)sizeof HB_PAGE_GZ_A;
+            memcpy(out + n, c->token, HB_TOKEN_LEN);          /* the stored block */
+            n += HB_TOKEN_LEN;
+            memcpy(out + n, HB_PAGE_GZ_B, sizeof HB_PAGE_GZ_B);
+            n += (int)sizeof HB_PAGE_GZ_B;
+            for (k = 0; k < 4; k++) out[n++] = (char)(crc >> (8 * k));
+            for (k = 0; k < 4; k++) out[n++] = (char)(isz >> (8 * k));
+            return n;
+        }
         /* The page carries this run's token (same length as the slot). */
         int n = respond(out, max, 200, "text/html; charset=utf-8", HB_WEBPAGE,
                         (int)sizeof HB_WEBPAGE - 1);
@@ -541,7 +617,7 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         int n = snprintf(out, (size_t)max, "HTTP/1.1 200 OK\r\nContent-Type: font/woff2\r\nContent-Length: %d\r\n"
                          "Cache-Control: public, max-age=604800\r\nConnection: close\r\n\r\n",
                          (int)sizeof hb_font_woff2);
-        if (n < 0 || n + (int)sizeof hb_font_woff2 > max) return 0;
+        if (n < 0 || n + (int)sizeof hb_font_woff2 > max) return too_big(out, max, "font", (int)sizeof hb_font_woff2);
         memcpy(out + n, hb_font_woff2, sizeof hb_font_woff2);
         return n + (int)sizeof hb_font_woff2;
     }
@@ -560,7 +636,7 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         int il = path[9] == '-' ? (int)sizeof hb_icon_180 : (int)sizeof hb_icon_512;
         int n = snprintf(out, (size_t)max, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: %d\r\n"
                          "Cache-Control: public, max-age=604800\r\nConnection: close\r\n\r\n", il);
-        if (n < 0 || n + il > max) return 0;
+        if (n < 0 || n + il > max) return too_big(out, max, "icon", il);
         memcpy(out + n, ic, (size_t)il);
         return n + il;
     }
@@ -579,6 +655,8 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
 #ifndef HB_HTTP_HOST_TEST
     if (!hcidbg_enabled() && (!strcmp(path, "/api/hcilog") || !strcmp(path, "/api/hci")))
         return respond(out, max, 404, "application/json", "{\"error\":\"unknown\"}", 19);
+    if (!http_peer_local() && (!strcmp(path, "/api/hcilog") || !strcmp(path, "/api/hci")))
+        return respond(out, max, 403, "application/json", "{\"error\":\"console only\"}", 24);
     if (!strcmp(path, "/api/hcilog")) {
         /* HCI trace: "seq ms CMD op bytes" / "seq ms EVT bytes"; ?since=seq */
         static char ht[120000];
@@ -603,6 +681,19 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
             strcpy(dt, "no diagnostics collected yet\n");
             n = (int)strlen(dt);
         }
+#ifndef HB_HTTP_HOST_TEST
+        {
+            /* Radio counters of this run (#40 fragments, #25 completed
+             * packets, #61 links going down, any owner). */
+            unsigned long fr = 0, nw = 0, d[4];
+            int miss = 0;
+            btlink_radio_counts(&fr, &nw, &miss);
+            acl_track_down_counts(d);
+            n += snprintf(dt + n, 400, "radio: %lu L2CAP frame(s) sent in fragments; no completed-packet events on %lu link(s)%s; "
+                          "links down (any owner): %lu radio lost, %lu closed by the other side, %lu closed here, %lu other\n",
+                          fr, nw, miss ? " (right now too)" : "", d[0], d[1], d[2], d[3]);
+        }
+#endif
         /* The last log lines of this run, with their times. */
         dt[n++] = '\n';
         n += snprintf(dt + n, 64, "--- log tail (this run) ---\n");
@@ -742,23 +833,8 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
     if (!strcmp(path, "/api/backups") || !strcmp(path, "/api/backup") || !strcmp(path, "/api/backup-delete") || !strcmp(path, "/api/restore"))
         return backup_api(c, path, q, req, reqlen, out, max);
 
-    /* USB Audio probe outside the ctl lock (ugen ioctls can block). */
-    if (!strcmp(path, "/api/status")) {
-        int sony = 0, esp = 0;
-        char sn[48], en[48];
-        sn[0] = en[0] = 0;
-        hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
-        CTL_LOCK(c);
-        c->usb_sony = sony;
-        c->usb_esp = esp;
-        c->usb_audio = sony || esp;
-        snprintf(c->usb_sony_name, sizeof c->usb_sony_name, "%s", sony ? sn : "");
-        snprintf(c->usb_esp_name, sizeof c->usb_esp_name, "%s", esp ? en : "");
-        snprintf(c->usb_audio_name, sizeof c->usb_audio_name, "%s",
-                 sony && sn[0] ? sn : esp && en[0] ? en : "");
-        CTL_UNLOCK(c);
-    }
-
+    /* USB headphones: published by the main program's USB watcher (it
+     * scans on plug changes and every 15 s), never scanned per poll. */
     CTL_LOCK(c);
     if (!strcmp(path, "/api/status")) {
         char ua[96];
@@ -936,6 +1012,7 @@ bad:
 #ifndef HB_HTTP_HOST_TEST
 #include "log.h"
 #include "stop.h"
+#include "util.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -950,6 +1027,29 @@ bad:
 #include <unistd.h>
 
 static int g_srv = -1;
+static int g_peer_inet;       /* the request being served came over IPv4 ... */
+static in_addr_t g_peer_addr; /* ... from this address (network order) */
+static int g_hci_lan;         /* hci_debug file says "lan" */
+
+/* 1 = the request comes from the console itself: 127.x, or one of the
+ * console's own addresses (the PS5 browser on http://192.168.x.y:6767
+ * connects from that address, not from 127.0.0.1). */
+static int http_peer_local(void)
+{
+    struct ifaddrs *ifa, *p;
+    unsigned own[16];
+    int n = 0;
+    if (g_hci_lan) return 1;
+    if (!g_peer_inet) return 0;
+    if (getifaddrs(&ifa) == 0) {
+        for (p = ifa; p && n < 16; p = p->ifa_next)
+            if (p->ifa_addr && p->ifa_addr->sa_family == AF_INET)
+                own[n++] = (unsigned)((struct sockaddr_in *)(void *)p->ifa_addr)->sin_addr.s_addr;
+        freeifaddrs(ifa);
+    }
+    return http_addr_is_console((unsigned)g_peer_addr, own, n);
+}
+void http_hci_allow_lan(int on) { g_hci_lan = on; }
 static volatile int g_quit;
 static pthread_t g_thr;
 static hb_ctl *g_c;
@@ -1017,8 +1117,8 @@ static int send_gameicon(int fd, const char *id)
 
 static void serve_one(int fd)
 {
-    static char req[HB_BACKUP_MAX + 4096], out[393216];   /* the page (~230 KB with all languages) */
-    int got = 0, n, need = -1;
+    static char req[HB_BACKUP_MAX + 4096], out[HB_HTTP_OUT_MAX];   /* the page (~250 KB with all languages) */
+    int got = 0, n, need = -1, too_long = 0, body_len = 0, head_len = 0;
     struct timeval tv = { 2, 0 };
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
@@ -1038,7 +1138,10 @@ static void serve_one(int fd)
                 int len = 0, k;
                 if (header_value(req, got, "Content-Length", cl, sizeof cl))
                     for (k = 0; cl[k] >= '0' && cl[k] <= '9' && len < 1000000; k++) len = len * 10 + (cl[k] - '0');
-                need = (int)(hend - req) + 4 + (len > HB_BACKUP_MAX ? 0 : len);
+                too_long = len > HB_BACKUP_MAX;
+                body_len = len;
+                head_len = (int)(hend - req) + 4;
+                need = head_len + (too_long ? 0 : len);
             }
         }
         if (need >= 0 && got >= need) break;
@@ -1048,7 +1151,24 @@ static void serve_one(int fd)
         char gid[16];
         if (http_gameicon_id(req, got, gid, sizeof gid) && send_gameicon(fd, gid)) return;
     }
-    n = http_handle(g_c, req, got, out, (int)sizeof out);
+    if (too_long) {
+        /* Only an uploaded backup has a body: do not parse a cut one (review 8).
+         * Read the rest of it first, and drop it: closing with unread data
+         * makes the kernel send a reset, and the browser then sees status 0
+         * instead of this 413. Capped at 8 MB and 5 s. */
+        long left = (long)body_len - (got - head_len), deadline = now_ms() + 5000, drained = 0;
+        if (left > 8L * 1024 * 1024) left = 8L * 1024 * 1024;
+        while (left > 0 && now_ms() < deadline) {
+            int r = (int)recv(fd, req, left < (long)sizeof req ? (size_t)left : sizeof req, 0);
+            if (r <= 0) break;
+            left -= r;
+            drained += r;
+        }
+        if (left > 0) log_line("http: 413 body not fully read (%ld bytes left), the browser may see a reset", left);
+        log_line("http: request body over %d bytes refused (413), %ld bytes read and dropped", HB_BACKUP_MAX, drained);
+        n = respond(out, (int)sizeof out, 413, "application/json", "{\"error\":\"backup too large\"}", 28);
+    } else
+        n = http_handle(g_c, req, got, out, (int)sizeof out);
     {
         int stop;
         CTL_LOCK(g_c);
@@ -1145,7 +1265,16 @@ static void *srv_main(void *arg)
             continue;
         }
         if (r > 0) {
-            fd = accept(g_srv, NULL, NULL);
+            {
+                struct sockaddr_in peer;
+                socklen_t pl = sizeof peer;
+                memset(&peer, 0, sizeof peer);
+                fd = accept(g_srv, (struct sockaddr *)&peer, &pl);
+                /* Who asked: the raw HCI debug endpoints answer only the
+                 * console itself (review 12), see http_peer_local(). */
+                g_peer_inet = fd >= 0 && peer.sin_family == AF_INET;
+                g_peer_addr = peer.sin_addr.s_addr;
+            }
             if (fd < 0) {
                 if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK && errno != ECONNABORTED) {
                     if (++errs >= 3) { relisten("accept failed"); errs = 0; }

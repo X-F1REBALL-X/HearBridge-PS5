@@ -32,6 +32,46 @@ static int slot(const unsigned char a[6], int create)
     return free_i;
 }
 
+/* Disconnect reasons worth reading in a log (#61: which side dropped a pad). */
+static const char *disc_reason(unsigned r)
+{
+    switch (r) {
+    case 0x05: return "authentication failure";
+    case 0x08: return "supervision timeout (radio lost)";
+    case 0x13: return "remote side closed it";
+    case 0x14: return "remote side low resources";
+    case 0x15: return "remote side powered off";
+    case 0x16: return "closed by this console";
+    case 0x22: return "LMP response timeout";
+    case 0x28: return "instant passed";
+    case 0x3B: return "unacceptable connection parameters";
+    case 0x3D: return "MIC failure";
+    case 0x3E: return "connection failed to be established";
+    default:   return "other";
+    }
+}
+
+/* Links that went down, any owner, by kind of reason (for /api/diag). */
+static unsigned long g_down[4];   /* radio lost, remote closed, closed here, other */
+
+void acl_track_down_counts(unsigned long out[4])
+{
+    int i;
+    for (i = 0; i < 4; i++) out[i] = g_down[i];
+}
+
+/* Name of the device behind a handle, if we saw its Connection Complete. */
+static int addr_of(unsigned h, unsigned char out[6])
+{
+    int i;
+    for (i = 0; i < TRACK_MAX; i++)
+        if (g_t[i].used && (g_t[i].handle == h || g_t[i].any_handle == h)) {
+            memcpy(out, g_t[i].addr, 6);
+            return 1;
+        }
+    return 0;
+}
+
 void acl_track_event(const unsigned char *ev, int n, long now)
 {
     int i;
@@ -60,6 +100,9 @@ void acl_track_event(const unsigned char *ev, int n, long now)
              * acl_track_any_handle(), never for acl_track_handle(). */
             g_t[i].any_handle = ((unsigned)ev[3] | ((unsigned)ev[4] << 8)) & 0x0FFF;
             g_t[i].any_epoch = g_epoch[g_t[i].any_handle];
+            /* #61: handle -> address, so a later "link down" names the device. */
+            log_line("acl: link up handle %#05x (%02X:%02X:%02X:%02X:%02X:%02X, any owner)",
+                     g_t[i].any_handle, ev[10], ev[9], ev[8], ev[7], ev[6], ev[5]);
         }
     } else if (ev[0] == 0x03 && n >= 13 && ev[12] == 0x01) {   /* Connection Complete, ACL */
         i = slot(ev + 5, ev[2] == 0);
@@ -75,6 +118,20 @@ void acl_track_event(const unsigned char *ev, int n, long now)
         }
     } else if (ev[0] == 0x05 && n >= 6 && ev[2] == 0) {        /* Disconnection Complete */
         unsigned h = ((unsigned)ev[3] | ((unsigned)ev[4] << 8)) & 0x0FFF;
+        {
+            /* #61: every link that goes down, any owner (a DualSense too),
+             * with the reason, so a dropped pad can be matched to what
+             * HearBridge was doing at that moment. */
+            unsigned char a[6];
+            unsigned r = ev[5];
+            g_down[(r == 0x08 || r == 0x22) ? 0 : (r == 0x13 || r == 0x14 || r == 0x15) ? 1 : r == 0x16 ? 2 : 3]++;
+            if (addr_of(h, a))
+                log_line("acl: link %#05x (%02X:%02X:%02X:%02X:%02X:%02X) down, reason %#04x %s", h,
+                         a[5], a[4], a[3], a[2], a[1], a[0], ev[5], disc_reason(ev[5]));
+            else
+                log_line("acl: link %#05x (not ours, address not seen) down, reason %#04x %s", h,
+                         ev[5], disc_reason(ev[5]));
+        }
         for (i = 0; i < TRACK_MAX; i++) {        /* keep page params for the reconnect */
             if (g_t[i].used && g_t[i].handle == h) g_t[i].handle = 0;
             if (g_t[i].used && g_t[i].any_handle == h) g_t[i].any_handle = 0;

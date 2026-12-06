@@ -28,6 +28,10 @@ typedef struct hci_ops {
     /* Optional (NULL allowed): log transport state for troubleshooting. */
     void (*diag)(void *self);
     void (*close)(void *self);
+
+    /* Optional (NULL allowed): 1 = acl_send refused only because the send
+     * queue is full (alive, try again later), 0 = it is really failing. */
+    int  (*send_full)(void *self);
 } hci_ops;
 
 /* A transport instance: callback table plus its private state. */

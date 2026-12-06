@@ -10,6 +10,7 @@
 #include "sdp_server.h"
 #include "btchip.h"
 
+#include <arpa/inet.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -24,7 +25,7 @@ static int fails;
 #define CHECK(c, what) do { if (c) printf("ok   %s\n", what); \
     else { printf("FAIL %s\n", what); fails++; } } while (0)
 
-static char out[393216];   /* the page is ~230 KB with all languages */
+static char out[HB_HTTP_OUT_MAX];   /* same buffer as the server */
 
 static int get(hb_ctl *c, const char *path)
 {
@@ -61,6 +62,25 @@ int main(int argc, char **argv)
     n = get(&c, "/");
     CHECK(n > 0 && !strncmp(out, "HTTP/1.1 200", 12) && strstr(out, "text/html") &&
           strstr(out, "<title>HearBridge</title>") && !strstr(out, "HearBridge PS5"), "GET / serves the page (heading without PS5)");
+    CHECK(n > 0 && n < HB_HTTP_OUT_MAX / 4 * 3, "page leaves at least 25% of the reply buffer free (review 7)");
+    {
+        /* HCI debug "console only": 127.x and the console's own addresses. */
+        unsigned own[2];
+        own[0] = inet_addr("192.168.1.169");
+        own[1] = inet_addr("10.0.0.5");
+        CHECK(http_addr_is_console(inet_addr("127.0.0.1"), own, 2) && http_addr_is_console(inet_addr("127.1.2.3"), NULL, 0),
+              "debug peer: 127.x is the console");
+        CHECK(http_addr_is_console(inet_addr("192.168.1.169"), own, 2) && http_addr_is_console(inet_addr("10.0.0.5"), own, 2),
+              "debug peer: the PS5 browser on the console's own address is the console");
+        CHECK(!http_addr_is_console(inet_addr("192.168.1.20"), own, 2) && !http_addr_is_console(inet_addr("192.168.1.169"), NULL, 0),
+              "debug peer: another machine on the LAN is not");
+    }
+    {
+        static char small[64 * 1024];
+        char rq[] = "GET / HTTP/1.1\r\n\r\n";
+        int k = http_handle(&c, rq, (int)strlen(rq), small, (int)sizeof small);
+        CHECK(k > 0 && !strncmp(small, "HTTP/1.1 500", 12), "a reply too big for the buffer is a 500, not an empty answer");
+    }
     /* tile landing page + AppCache manifest (offline "load the payload" page) */
     n = get(&c, "/start");
     if (n > 0) out[n] = 0;
@@ -103,6 +123,27 @@ int main(int argc, char **argv)
         FILE *f = fopen(argv[1], "w");
         const char *b = strstr(out, "\r\n\r\n");
         if (f && b) { fwrite(b + 4, 1, (size_t)(out + n - (b + 4)), f); fclose(f); }
+    }
+    {
+        /* gzip page (section 4): written next to the status file, checked by
+         * the Makefile with python's gzip against the plain page. */
+        static char plain[HB_HTTP_OUT_MAX];
+        char rq[] = "GET / HTTP/1.1\r\nAccept-Encoding: gzip, deflate\r\n\r\n";
+        int pn = get(&c, "/"), gn;
+        const char *b = strstr(out, "\r\n\r\n");
+        memcpy(plain, out, (size_t)pn);
+        gn = http_handle(&c, rq, (int)strlen(rq), out, (int)sizeof out);
+        CHECK(gn > 0 && strstr(out, "Content-Encoding: gzip") && gn < pn / 2, "GET / with Accept-Encoding gzip: compressed page");
+        CHECK(!strstr(plain, "Content-Encoding"), "GET / without Accept-Encoding: plain page");
+        if (argc > 1 && b) {
+            char p1[512], p2[512];
+            const char *pb = strstr(plain, "\r\n\r\n"), *gb = strstr(out, "\r\n\r\n");
+            FILE *f;
+            snprintf(p1, sizeof p1, "%s.page.html", argv[1]);
+            snprintf(p2, sizeof p2, "%s.page.gz", argv[1]);
+            if (pb && (f = fopen(p1, "wb"))) { fwrite(pb + 4, 1, (size_t)(plain + pn - (pb + 4)), f); fclose(f); }
+            if (gb && (f = fopen(p2, "wb"))) { fwrite(gb + 4, 1, (size_t)(out + gn - (gb + 4)), f); fclose(f); }
+        }
     }
     post(&c, "/api/volume?pct=250");
     CHECK(c.gain_pct == 250 && c.gain_dirty, "volume 250% set + marked for saving");

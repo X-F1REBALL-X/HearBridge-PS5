@@ -3,11 +3,17 @@
 #include "log.h"
 #include "util.h"
 
+#include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static FILE *log_fp;
+static char log_path[256];        /* the open file, for rotation */
+static long log_bytes;            /* its size so far */
+static volatile int file_lock;    /* log_line runs on several threads */
 
 /* Last lines kept in memory so /api/diag can show them without file access. */
 #define TAIL_CAP 6144
@@ -44,30 +50,69 @@ int log_tail(char *out, size_t cap)
     return (int)n;
 }
 
+/* hearbridge.log -> hearbridge.log.1 (the older .1 is replaced). */
+static void rotate(const char *path)
+{
+    char old[sizeof log_path + 4];
+    snprintf(old, sizeof old, "%s.1", path);
+    unlink(old);
+    (void)rename(path, old);
+}
+
 int log_open(const char *path)
 {
     FILE *f;
+    struct stat st;
+    int rotated = 0;
 
     if (!path)
         return 0;
+    if (stat(path, &st) == 0 && (long)st.st_size >= HB_LOG_MAX_BYTES) {
+        rotate(path);
+        rotated = 1;
+    }
     f = fopen(path, "a");
     if (!f)
         return 0;
     log_close();
+    while (__sync_lock_test_and_set(&file_lock, 1)) { }
     log_fp = f;
+    snprintf(log_path, sizeof log_path, "%s", path);
+    log_bytes = (!rotated && stat(path, &st) == 0) ? (long)st.st_size : 0;
+    __sync_lock_release(&file_lock);
+    if (rotated) log_line("log: the previous log passed %ld KB, kept as %s.1", HB_LOG_MAX_BYTES / 1024, path);
     return 1;
 }
 
 void log_close(void)
 {
+    while (__sync_lock_test_and_set(&file_lock, 1)) { }
     if (log_fp)
         fclose(log_fp);
     log_fp = NULL;
+    log_path[0] = 0;
+    log_bytes = 0;
+    __sync_lock_release(&file_lock);
+}
+
+int log_file_tail(const char *path, char *out, int cap)
+{
+    off_t end;
+    int fd, n = 0, r;
+    if (!out || cap <= 0) return 0;
+    out[0] = 0;
+    if (!path || (fd = open(path, O_RDONLY)) < 0) return 0;
+    end = lseek(fd, 0, SEEK_END);
+    if (end > 0 && lseek(fd, end > cap - 1 ? end - (cap - 1) : 0, SEEK_SET) >= 0)
+        while (n < cap - 1 && (r = (int)read(fd, out + n, (size_t)(cap - 1 - n))) > 0) n += r;
+    close(fd);
+    out[n] = 0;
+    return n;
 }
 
 void log_line(const char *fmt, ...)
 {
-    FILE *dst = log_fp ? log_fp : stderr;
+    FILE *dst;
     long t = now_ms();
     char line[640];
     int w;
@@ -81,7 +126,27 @@ void log_line(const char *fmt, ...)
     w = (int)strlen(line);
     line[w++] = '\n';
     line[w] = 0;
+    while (__sync_lock_test_and_set(&file_lock, 1)) { }
+    dst = log_fp ? log_fp : stderr;
     fputs(line, dst);
     fflush(dst);
+    if (log_fp) {
+        log_bytes += w;
+        if (log_bytes >= HB_LOG_MAX_BYTES && log_path[0]) {
+            /* Running long: start a new file, keep this one as .1. */
+            FILE *f;
+            fclose(log_fp);
+            rotate(log_path);
+            f = fopen(log_path, "a");
+            log_fp = f;
+            log_bytes = 0;
+            if (f) {
+                fprintf(f, "[%ld.%03ld] log: passed %ld KB, the earlier part is in %.200s.1\n",
+                        t / 1000, t % 1000, HB_LOG_MAX_BYTES / 1024, log_path);
+                fflush(f);
+            }
+        }
+    }
+    __sync_lock_release(&file_lock);
     tail_add(line, (size_t)w);
 }

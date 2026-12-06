@@ -116,16 +116,23 @@ struct usb_hci {
 
 /* The open transport, so it is released on any exit path (atexit). */
 static struct usb_hci *g_open;
+/* Its node name, kept apart from g_open so other threads (the USB headphone
+ * scan) can read it without touching a transport that may be freed. */
+static char g_open_node[32];
 
 /* ---- rings ------------------------------------------------------------ */
 
-static void ring_put(struct ring *r, const unsigned char *p, int n)
+/* Input rings (events, ACL in) evict the oldest when full. The send ring
+ * never does (evict = 0): its oldest frame may be on the wire, and dropping
+ * a frame could cut a fragmented L2CAP frame. Returns 0 when not stored. */
+static int ring_put_ex(struct ring *r, const unsigned char *p, int n, int evict)
 {
     struct pkt *dst;
-    if (n <= 0) return;
+    if (n <= 0) return 0;
     if (n > HCI_PKT_MAX) n = HCI_PKT_MAX;
-    if (r->count == RING_DEPTH) {            /* evict the oldest */
-        r->head = (r->head + 1) % RING_DEPTH;
+    if (r->count == RING_DEPTH) {
+        if (!evict) return 0;
+        r->head = (r->head + 1) % RING_DEPTH;   /* evict the oldest */
         r->count--;
         r->overwritten++;
     }
@@ -133,6 +140,12 @@ static void ring_put(struct ring *r, const unsigned char *p, int n)
     dst->len = (uint16_t)n;
     memcpy(dst->data, p, (size_t)n);
     r->count++;
+    return 1;
+}
+
+static void ring_put(struct ring *r, const unsigned char *p, int n)
+{
+    (void)ring_put_ex(r, p, n, 1);
 }
 
 static const struct pkt *ring_peek(const struct ring *r)
@@ -415,7 +428,21 @@ static int reap(struct usb_hci *u)
             if (!g_yielding) arm_read(u, idx);
         } else if (idx == u->tx_slot) {
             if (!st) { ring_drop(&u->txq); u->n_acl_out++; hb_txpath_sent(&u->tp); }
-            else ring_drop(&u->txq);       /* do not spin on a bad frame */
+            else {
+                /* Do not spin on a bad frame. Its L2CAP frame cannot be
+                 * completed now, so its queued continuation fragments go
+                 * too: the headset never sees a cut frame glued to the next. */
+                const struct pkt *hd = ring_peek(&u->txq);
+                int h = hd ? hb_acl_frame_handle(hd->data, hd->len) : -1, cut = 0;
+                ring_drop(&u->txq);
+                while ((hd = ring_peek(&u->txq)) && hb_acl_frame_is_cont(hd->data, hd->len) &&
+                       hb_acl_frame_handle(hd->data, hd->len) == h) {
+                    ring_drop(&u->txq);
+                    cut++;
+                }
+                log_line("hci_usb: send failed (status %d), frame dropped%s", st,
+                         cut ? " with the rest of its L2CAP frame" : "");
+            }
             tx_kick(u);
         }
     }
@@ -586,9 +613,19 @@ static int op_acl_send(void *self, const unsigned char *frame, int nbytes)
 {
     struct usb_hci *u = self;
     if (u->dead || !frame || nbytes < 4 || nbytes > HCI_PKT_MAX) return 0;
-    ring_put(&u->txq, frame, nbytes);
+    if (!ring_put_ex(&u->txq, frame, nbytes, 0)) {
+        /* Full: the caller keeps the frame and tries again (btlink queue). */
+        tx_kick(u);
+        return 0;
+    }
     tx_kick(u);
     return 1;
+}
+
+static int op_send_full(void *self)
+{
+    const struct usb_hci *u = self;
+    return !u->dead && u->txq.count == RING_DEPTH;
 }
 
 static void op_diag(void *self)
@@ -619,7 +656,7 @@ static void op_close(void *self)
     struct usb_fs_uninit un;
     int i;
     if (!u) return;
-    if (g_open == u) g_open = NULL;
+    if (g_open == u) { g_open = NULL; g_open_node[0] = 0; }
     /* Leaving the console chip: drop MediaTek scan-pause and clear the
      * chip ids so /api/status does not keep advertising the old controller
      * while a USB reopen is still trying. */
@@ -657,6 +694,7 @@ static const hci_ops usb_ops = {
     .acl_send   = op_acl_send,
     .diag       = op_diag,
     .close      = op_close,
+    .send_full  = op_send_full,
 };
 
 /* ---- discovery ------------------------------------------------------------ */
@@ -996,6 +1034,7 @@ int hci_usb_open(hci_t *out)
             out->ctx = u;
             out->ops = &usb_ops;
             g_open = u;
+            snprintf(g_open_node, sizeof g_open_node, "%s", u->node);
             if (!hooked) { atexit(release_at_exit); hooked = 1; }
             if (tries) log_line("hci_usb: controller free after %d retries", tries);
             return 1;
@@ -1201,29 +1240,6 @@ static void adapter_dedupe_labels(struct hci_usb_adapter *a, int n)
     }
 }
 
-/* Candidate Bluetooth nodes for Settings: every ugen except root hubs.
- * Prefer hci_usb_list_adapters() for the picker (BT-only + chip labels). */
-int hci_usb_list_nodes(char names[][32], int max)
-{
-    char all[HCI_MAX_NODES][32];
-    int n = list_ugen(all, HCI_MAX_NODES), i, outn = 0;
-
-    if (!n) {
-        static const char *const fallback[] = {
-            "/dev/ugen0.2", "/dev/ugen0.3", "/dev/ugen1.2", "/dev/ugen1.3",
-            "/dev/ugen2.2", "/dev/ugen2.3",
-        };
-        for (i = 0; i < (int)(sizeof fallback / sizeof fallback[0]) && n < HCI_MAX_NODES; i++)
-            snprintf(all[n++], sizeof all[0], "%s", fallback[i]);
-    }
-    sort_nodes(all, n);
-    for (i = 0; i < n && outn < max; i++) {
-        if (is_root_hub(all[i])) continue;
-        snprintf(names[outn++], 32, "%s", all[i]);
-    }
-    return outn;
-}
-
 int hci_usb_list_adapters(struct hci_usb_adapter *out, int max)
 {
     char all[HCI_MAX_NODES][32];
@@ -1291,11 +1307,14 @@ void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
 
     n = list_ugen(names, 24);
     for (i = 0; i < n; i++) {
-        static uint8_t cfg[1024];
+        uint8_t cfg[1024];        /* local: callers run on more than one thread */
         char id[128], prod[80];
         struct usb_device_info di;
         int fd, vid = -1, pid = -1, nc, audio, is_esp, is_sony;
         if (is_root_hub(names[i])) continue;
+        /* The Bluetooth controller in use is never headphones: do not open
+         * it or send control requests next to its HCI traffic. */
+        if (g_open_node[0] && !strcmp(names[i], g_open_node)) continue;
         fd = open(names[i], O_RDONLY);
         if (fd < 0) fd = open(names[i], O_RDWR);
         if (fd < 0) continue;
@@ -1317,8 +1336,6 @@ void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
             snprintf(prod, sizeof prod, "Sony USB Headphones");
         else
             snprintf(prod, sizeof prod, "%04x:%04x", vid & 0xffff, pid & 0xffff);
-        log_line("usb-audio: %s is %s (%s)", names[i], prod,
-                 is_esp ? "esp" : is_sony ? "sony" : "other");
         if (is_esp && esp) {
             *esp = 1;
             if (esp_name && esp_cap > 0 && !esp_name[0])
@@ -1332,19 +1349,14 @@ void hci_usb_audio_scan(int *sony, char *sony_name, int sony_cap,
     }
 }
 
-int hci_usb_audio_present(char *name, int name_cap)
+unsigned hci_usb_node_sig(void)
 {
-    int sony = 0, esp = 0;
-    char sn[48], en[48];
-    sn[0] = en[0] = 0;
-    hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
-    if (name && name_cap > 0) {
-        name[0] = 0;
-        if (sony && sn[0]) snprintf(name, (size_t)name_cap, "%s", sn);
-        else if (esp && en[0]) snprintf(name, (size_t)name_cap, "%s", en);
-        else if (sony || esp) snprintf(name, (size_t)name_cap, "USB Headphones");
-    }
-    return sony || esp;
+    char names[24][32];
+    unsigned h = 2166136261u;
+    int n = list_ugen(names, 24), i, k;
+    for (i = 0; i < n; i++)
+        for (k = 0; names[i][k]; k++) h = (h ^ (unsigned char)names[i][k]) * 16777619u;
+    return h ^ (unsigned)n;
 }
 
 int hci_usb_survey(void)

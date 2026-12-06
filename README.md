@@ -36,7 +36,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 ## Install
 
-1. Download **HearBridge-1.4.3.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
+1. Download **HearBridge-1.4.4.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
 2. Send it to your ELF loader on port 9021.
 3. Open **http://&lt;console-ip&gt;:6767** or the **HearBridge** tile, then pair your headphones in **Settings**.
 
@@ -94,6 +94,10 @@ Some Realtek sticks start in ROM mode and need a patch before they can scan. Hea
 Other Realtek USB parts the loader knows still need their blobs from
 [`linux-firmware` `rtl_bt`](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 placed under `/data/hearbridge/firmware/`. Only RTL8761BU has been tested on hardware.
+
+## Debug
+
+An empty file `/data/hearbridge/hci_debug` turns on the HCI trace at `/api/hcilog` and raw HCI commands at `/api/hci`. They answer the console itself only (127.0.0.1 or the console's own address, so the PS5 browser works either way). Write `lan` in the file to reach them from another machine on your network too.
 
 ## Build
 

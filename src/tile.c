@@ -50,6 +50,13 @@ int tile_needs_reinstall(const char *stored, int installed)
     return tile_version_mismatch(stored);
 }
 
+int tile_should_register(const char *stored, int installed, int files_changed)
+{
+    if (installed != 1) return 1;                  /* missing or unknown */
+    if (tile_needs_reinstall(stored, installed)) return 1;
+    return files_changed != 0;                     /* new link (port) or icon */
+}
+
 /* 1 if path already holds exactly buf. */
 static int holds(const char *path, const void *buf, size_t len)
 {
@@ -140,23 +147,6 @@ void tile_files_drop(const char *root)
     }
     rmdir(sys);
     rmdir(app);
-}
-
-int tile_files_write(const char *root, const char *url,
-                     const unsigned char *png, size_t png_len,
-                     const unsigned char *html, size_t html_len)
-{
-    char app[P_APP], sys[P_SYS], man[P_FILE], ico[P_FILE], js[2048], st[P_FILE];
-    int jl;
-
-    if ((jl = tile_manifest(js, sizeof js, url)) < 0) return -1;
-    paths(root, app, sys, man, ico);
-    if (ensure_dir(app) || ensure_dir(sys)) return -1;
-    if (store(man, js, (size_t)jl) || store(ico, png, png_len)) return -1;
-    snprintf(st, sizeof st, "%s/start.html", app);
-    if (html) { if (store(st, html, html_len)) return -1; }
-    else unlink(st);                                /* file:// page of an earlier build */
-    return 0;
 }
 
 int tile_register(const tile_ops *ops, tile_report *r)
@@ -258,6 +248,8 @@ int tile_report_line(const tile_report *r, char *out, size_t cap)
     out[0] = 0;
     if (r->files_failed) {
         ADD("files ERROR (errno %d)", r->files_errno);
+    } else if (r->skipped) {
+        ADD("already installed (tile %s), installer not called", HB_TILE_VERSION);
     } else {
         ADD("files rewritten");
         if (r->legacy_marker) ADD(" (old marker removed)");

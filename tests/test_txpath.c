@@ -24,6 +24,11 @@ int main(void)
     CHECK(hb_evt_is_nocp(nocp, sizeof nocp) && !hb_evt_is_nocp(nocp0, sizeof nocp0) && !hb_evt_is_nocp(disc08, sizeof disc08),
           "Number Of Completed Packets recognised (a zero count is not a completion)");
     CHECK(hb_acl_frame_handle(acl, sizeof acl) == 2 && hb_acl_frame_handle(acl, 3) < 0, "ACL frame handle (PB flags masked)");
+    {
+        static const unsigned char first[4] = { 0x02, 0x20, 0, 0 }, cont[4] = { 0x02, 0x10, 0, 0 };
+        CHECK(!hb_acl_frame_is_cont(first, 4) && hb_acl_frame_is_cont(cont, 4) && !hb_acl_frame_is_cont(cont, 3),
+              "ACL frame: PB=01 is a continuation, PB=10 a start");
+    }
 
     /* hb9.log: credits stop, bulk OUT 0x01 stalls, transmitter moves to 0x02,
      * which on this Marvell chip completes nothing: every later link dead. */

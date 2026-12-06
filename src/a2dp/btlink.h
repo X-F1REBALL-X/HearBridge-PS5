@@ -36,7 +36,6 @@ int btlink_connect(btlink *l, const unsigned char addr[6],
 
 int            btlink_is_up(const btlink *l);
 unsigned       btlink_handle(const btlink *l);
-const unsigned char *btlink_addr(const btlink *l);
 
 void btlink_disconnect(btlink *l);
 /* Last own-ACL close: 1 Disconnection Complete seen, 0 not seen, -1 none. */
@@ -158,9 +157,16 @@ int btlink_wait_rx(btlink *l, unsigned scid, unsigned char *out, int max,
 int btlink_media_rebind_due(btlink *l, unsigned scid);
 /* MTU the peer announced for this channel (0 if unknown). */
 unsigned btlink_chan_peer_mtu(const btlink *l, unsigned scid);
+/* Largest L2CAP payload that fits one ACL packet on this controller (#40). */
+int btlink_acl_payload_max(const btlink *l);
+/* Run totals: frames sent in fragments, links that got no completed-packet
+ * events, and whether the current link has none right now. */
+void btlink_radio_counts(unsigned long *frag, unsigned long *ncp_warns, int *ncp_missing);
+/* Tests only: where the next local CID is taken from. */
+void btlink_test_set_next_cid(btlink *l, unsigned cid);
 /* ACL packets queued waiting for controller credits. */
 /* Like btlink_l2_send, but the packet is media: while no credit is free it
- * waits in a short queue (btlink_tx_queue_max) and the oldest is dropped
+ * waits in a short queue (MEDIA_Q_MAX at most) and the oldest is dropped
  * whole when the queue is full. */
 int      btlink_l2_send_media(btlink *l, unsigned scid, const unsigned char *d, int len);
 /* Media packets dropped so far on this link. */
@@ -169,7 +175,6 @@ long     btlink_acl_gap_avg(const btlink *l);   /* ms between ACL completions wh
 /* ms since the controller last returned a credit for our packets while some
  * are outstanding (0 if none outstanding): a link that died quietly. */
 long     btlink_ms_since_credit(const btlink *l);
-int      btlink_tx_queue_max(void);
 /* Per-link media queue depth (auto-tuned by the caller), pacing interval
  * (audio ms per media packet) and raw counters for runtime measurement. */
 int      btlink_media_cap(const btlink *l);

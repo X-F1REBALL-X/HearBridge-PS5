@@ -8,8 +8,18 @@
 /* printf-style; a newline is appended. */
 void log_line(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
+/* Size cap of the log file. Past it the file is renamed to <file>.1 (one
+ * old copy kept, the copy before it is dropped) and a new file is started,
+ * at open and while running. */
+#ifndef HB_LOG_MAX_BYTES
+#define HB_LOG_MAX_BYTES (2L * 1024 * 1024)
+#endif
+
 /* Returns 1 if `file` was opened for appending. */
 int  log_open(const char *file);
+
+/* The last cap-1 bytes of a file (no full read), NUL-terminated. Length. */
+int  log_file_tail(const char *path, char *out, int cap);
 void log_close(void);
 
 /* The last few KB of log lines (kept in memory), oldest first, whole lines.

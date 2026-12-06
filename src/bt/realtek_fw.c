@@ -668,11 +668,21 @@ int hb_rtl_is_realtek(hci_t hci)
 
 /* ---- bundled firmware install ------------------------------------------ */
 
-static int file_size_matches(const char *path, size_t expect)
+/* 1 = the file holds exactly these bytes. A size check alone kept an old
+ * blob of the same size forever (review 10). */
+static int file_matches(const char *path, const unsigned char *data, size_t len)
 {
+    unsigned char chunk[4096];
     struct stat st;
-    if (stat(path, &st) != 0) return 0;
-    return (size_t)st.st_size == expect;
+    size_t off = 0, got;
+    FILE *f;
+    if (stat(path, &st) != 0 || (size_t)st.st_size != len || !(f = fopen(path, "rb"))) return 0;
+    while ((got = fread(chunk, 1, sizeof chunk, f)) > 0) {
+        if (off + got > len || memcmp(chunk, data + off, got)) { fclose(f); return 0; }
+        off += got;
+    }
+    fclose(f);
+    return off == len;
 }
 
 static int write_blob(const char *dir, const hb_rtl_fw_blob *blob)
@@ -683,7 +693,7 @@ static int write_blob(const char *dir, const hb_rtl_fw_blob *blob)
 
     if (!blob || !blob->name || !blob->data) return 0;
     snprintf(path, sizeof path, "%s/%s", dir, blob->name);
-    if (file_size_matches(path, blob->len)) return 0;   /* already current */
+    if (file_matches(path, blob->data, blob->len)) return 0;   /* already current */
 
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     f = fopen(tmp, "wb");

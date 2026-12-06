@@ -13,7 +13,7 @@
 #define HB_BACKUP_LATEST   "hearbridge-latest.json"
 #define HB_BACKUP_KEEP     20
 #define HB_BACKUP_MAX      65536   /* whole JSON */
-#define HB_BACKUP_FILE_MAX 8192    /* one settings file */
+#define HB_BACKUP_FILE_MAX 24576   /* one settings file (games.txt: 128 profiles x ~150 B) */
 #define HB_BACKUP_FILES    16
 #define HB_BACKUP_NAME     40
 

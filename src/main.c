@@ -2111,6 +2111,31 @@ static void *rest_thread(void *arg)
     }
     return NULL;
 }
+static void usb_audio_refresh(int force);
+
+/* USB watcher: a /dev listing every second (no device opened), the full
+ * USB headphone scan only when that changes or every 15 s. */
+static pthread_t g_usb_thr;
+static int g_usb_thr_up;
+static void *usb_thread(void *arg)
+{
+    unsigned sig = 0;
+    long last = 0;
+    int i;
+    (void)arg;
+    while (!g_game_quit && !hb_stop_requested()) {
+        unsigned s = hci_usb_node_sig();
+        long now = now_ms();
+        if (s != sig || now - last >= 15000) {
+            sig = s;
+            last = now;
+            usb_audio_refresh(0);
+        }
+        for (i = 0; i < 4 && !g_game_quit; i++) usleep(250 * 1000);
+    }
+    return NULL;
+}
+
 static void *game_thread(void *arg)
 {
     char last[16] = "";
@@ -2634,6 +2659,12 @@ stream_setup:
     mtu = btlink_chan_peer_mtu(link, av.media_scid);
     if (!mtu) mtu = 672;
     pk.mtu = (int)mtu;
+    /* #40: packets are sized to the headset's MTU, but each must also fit
+     * one ACL packet of this controller, or it has to be fragmented. */
+    if (pk.mtu > btlink_acl_payload_max(link)) {
+        log_line("stream: media MTU %u capped to %d (controller ACL size)", mtu, btlink_acl_payload_max(link));
+        pk.mtu = btlink_acl_payload_max(link);
+    }
     pk.rate_hz = scfg.sample_rate;
     hb_linkq_init(&lq);
     hb_lat_backoff_init(&bo);
@@ -3464,8 +3495,10 @@ done:
     return rc;
 }
 
-/* Home-screen tile: rewritten and registered again on every run, so an
- * icon deleted from the home screen comes back by running the ELF again.
+/* Home-screen tile: registered when it is missing (so an icon deleted from
+ * the home screen comes back by running the ELF again), on a tile version
+ * bump or when its link changed. Otherwise left alone (#18: re-registering
+ * every run reset all pkg icons).
  * second = another instance is already running: only (re)register, never
  * process remove_tile (the running instance did that). */
 static void home_tile(int second)
@@ -3691,9 +3724,41 @@ static void refresh_adapter_picks(void)
     CTL_UNLOCK(&g_ctl);
 }
 
+/* USB headphones (Sony dock / headset, ESP32 sink). Scanned here, off the
+ * page's 1 s status poll: the scan opens every ugen node and uses ep0, the
+ * pipe HCI commands go over. Published under the lock; logged on change
+ * (or always with force). */
+static void usb_audio_refresh(int force)
+{
+    int sony = 0, esp = 0, changed;
+    char sn[48] = "", en[48] = "";
+    hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
+    if (!sony) sn[0] = 0;
+    if (!esp) en[0] = 0;
+    CTL_LOCK(&g_ctl);
+    changed = g_ctl.usb_sony != sony || g_ctl.usb_esp != esp ||
+              strcmp(g_ctl.usb_sony_name, sn) || strcmp(g_ctl.usb_esp_name, en);
+    g_ctl.usb_sony = sony;
+    g_ctl.usb_esp = esp;
+    g_ctl.usb_audio = sony || esp;
+    snprintf(g_ctl.usb_sony_name, sizeof g_ctl.usb_sony_name, "%s", sn);
+    snprintf(g_ctl.usb_esp_name, sizeof g_ctl.usb_esp_name, "%s", en);
+    snprintf(g_ctl.usb_audio_name, sizeof g_ctl.usb_audio_name, "%s",
+             sony && sn[0] ? sn : esp && en[0] ? en : "");
+    CTL_UNLOCK(&g_ctl);
+    if (changed || force) {
+        if (sony || esp)
+            log_line("usb-audio: sony=%d (%s) esp=%d (%s)", sony, sn[0] ? sn : "-", esp, en[0] ? en : "-");
+        else
+            log_line("usb-audio: none");
+    }
+}
+
 static void note_adapter(void)
 {
-    int i, vid = -1, pid = -1;
+    int i, vid = -1, pid = -1, na;
+    char pref[sizeof g_ctl.bt_pref];
+    __typeof__(g_ctl.bt_adapters[0]) ads[HB_BT_NODES_MAX];
     refresh_adapter_picks();
     CTL_LOCK(&g_ctl);
     g_ctl.bt_external = hci_usb_is_external();
@@ -3706,32 +3771,21 @@ static void note_adapter(void)
         g_ctl.chip_vid = -1;
         g_ctl.chip_pid = -1;
     }
-    {
-        int sony = 0, esp = 0;
-        char sn[48], en[48];
-        sn[0] = en[0] = 0;
-        hci_usb_audio_scan(&sony, sn, (int)sizeof sn, &esp, en, (int)sizeof en);
-        g_ctl.usb_sony = sony;
-        g_ctl.usb_esp = esp;
-        g_ctl.usb_audio = sony || esp;
-        snprintf(g_ctl.usb_sony_name, sizeof g_ctl.usb_sony_name, "%s", sony ? sn : "");
-        snprintf(g_ctl.usb_esp_name, sizeof g_ctl.usb_esp_name, "%s", esp ? en : "");
-        snprintf(g_ctl.usb_audio_name, sizeof g_ctl.usb_audio_name, "%s",
-                 sony && sn[0] ? sn : esp && en[0] ? en : "");
-        if (sony || esp)
-            log_line("usb-audio: sony=%d (%s) esp=%d (%s)",
-                     sony, sn[0] ? sn : "-", esp, en[0] ? en : "-");
-        else log_line("usb-audio: none");
-    }
+    /* Copies for the log: the page thread can change bt_pref and the
+     * adapter list once the lock is released. */
+    snprintf(pref, sizeof pref, "%s", g_ctl.bt_pref);
+    na = g_ctl.bt_adapters_n;
+    if (na > HB_BT_NODES_MAX) na = HB_BT_NODES_MAX;
+    memcpy(ads, g_ctl.bt_adapters, sizeof ads[0] * (size_t)na);
     CTL_UNLOCK(&g_ctl);
+    usb_audio_refresh(1);
     log_line("adapter: using %s (%s), pref=%s, %d Bluetooth adapter(s) listed", hci_usb_node(),
              hci_usb_is_external() ? "USB adapter, the console chip is untouched" : "the console's own chip",
-             g_ctl.bt_pref, g_ctl.bt_adapters_n);
-    for (i = 0; i < g_ctl.bt_adapters_n; i++)
+             pref, na);
+    for (i = 0; i < na; i++)
         log_line("adapter: pick %s = %s (%04x:%04x)%s",
-                 g_ctl.bt_adapters[i].node, g_ctl.bt_adapters[i].label,
-                 g_ctl.bt_adapters[i].vid & 0xffff, g_ctl.bt_adapters[i].pid & 0xffff,
-                 g_ctl.bt_adapters[i].internal ? " [console]" : "");
+                 ads[i].node, ads[i].label, ads[i].vid & 0xffff, ads[i].pid & 0xffff,
+                 ads[i].internal ? " [console]" : "");
 }
 
 /* Rest mode resets the Bluetooth USB device: close everything and open it
@@ -3768,7 +3822,11 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
         }
         CTL_UNLOCK(&g_ctl);
         if (ad) {
-            log_line("reopen: adapter preference changed to %s, trying that", g_ctl.bt_pref);
+            char pref[sizeof g_ctl.bt_pref];
+            CTL_LOCK(&g_ctl);
+            snprintf(pref, sizeof pref, "%s", g_ctl.bt_pref);
+            CTL_UNLOCK(&g_ctl);
+            log_line("reopen: adapter preference changed to %s, trying that", pref);
             attempt = 0;
         }
         left = hb_reopen_delay_ms(attempt++);
@@ -3786,8 +3844,11 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
             char want[32], node[32];
             int sel;
             if (attempt == 1 || attempt % 12 == 0) {
-                log_line("reopen: controller not back yet (try %d, pref=%s)",
-                         attempt, g_ctl.bt_pref);
+                char pref[sizeof g_ctl.bt_pref];
+                CTL_LOCK(&g_ctl);
+                snprintf(pref, sizeof pref, "%s", g_ctl.bt_pref);
+                CTL_UNLOCK(&g_ctl);
+                log_line("reopen: controller not back yet (try %d, pref=%s)", attempt, pref);
                 refresh_adapter_picks();
             }
             /* Explicit ugen that is not a Bluetooth adapter (e.g. a hub): say so. */
@@ -3796,7 +3857,7 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
                 const char *p = node;
                 if (!strncmp(p, "/dev/", 5)) p += 5;
                 snprintf(want, sizeof want, "%s", p);
-                note_event("That USB node is not a Bluetooth adapter");
+                note_event("That USB device is not a Bluetooth adapter. Pick Auto or another adapter.");
                 log_line("reopen: %s did not open as a Bluetooth controller", want);
             }
             continue;
@@ -3857,25 +3918,10 @@ int main(void)
         /* How did the previous run end? Its last log lines (kept in the append-only
          * log) go into /api/diag, so a payload that died on its own (e.g. when the
          * network dropped) can be diagnosed from the page without FTP. */
-        FILE *pf = fopen(LOG_PATH, "r");
-        if (pf) {
-            char t[360], chunk[2048];
-            size_t got = 0, r;
-            while ((r = fread(chunk, 1, sizeof chunk, pf)) > 0) {     /* keep only the last bytes */
-                if (r >= sizeof t - 1) { memcpy(t, chunk + r - (sizeof t - 1), sizeof t - 1); got = sizeof t - 1; }
-                else {
-                    if (got + r > sizeof t - 1) {
-                        size_t drop = got + r - (sizeof t - 1);
-                        memmove(t, t + drop, got - drop);
-                        got -= drop;
-                    }
-                    memcpy(t + got, chunk, r);
-                    got += r;
-                }
-            }
-            fclose(pf);
-            t[got] = 0;
-            { size_t k; for (k = 0; k < got; k++) if (t[k] == '\n' || t[k] == '\r') t[k] = '|'; }
+        char t[360];
+        int got = log_file_tail(LOG_PATH, t, (int)sizeof t), k;   /* the end only, not the whole file */
+        if (got > 0) {
+            for (k = 0; k < got; k++) if (t[k] == '\n' || t[k] == '\r') t[k] = '|';
             snprintf(prev_tail, sizeof prev_tail, "%s", t);
         }
     }
@@ -3901,7 +3947,7 @@ int main(void)
         /* Always clear any leftover copy by name and page port — a stale
          * lock file or a copy blocked in USB must not leave the page port on an
          * older version after a fresh send. */
-        hb_force_replace(HB_STOP_PATH);
+        hb_force_replace(HB_STOP_PATH, LOCK_PATH);
         if (lock_rc == LOCK_BUSY || lock_rc == LOCK_OK) {
             lock_release();
             lock_rc = lock_take_ex(LOCK_PATH, &lock_errno);
@@ -3941,8 +3987,14 @@ int main(void)
     (void)diag_save();
     log_line("attach to running controller (no reset); stop file %s", HB_STOP_PATH);
     if (file_exists(HCI_DEBUG_PATH)) {
+        /* "lan" in the file: the debug endpoints also answer other machines. */
+        char w[8] = "";
+        FILE *df = fopen(HCI_DEBUG_PATH, "r");
+        if (df) { if (!fgets(w, (int)sizeof w, df)) w[0] = 0; fclose(df); }
         hcidbg_enable();
-        log_line("debug: %s present: HCI trace at /api/hcilog, raw commands at /api/hci", HCI_DEBUG_PATH);
+        http_hci_allow_lan(!strncmp(w, "lan", 3));
+        log_line("debug: %s present: HCI trace at /api/hcilog, raw commands at /api/hci (%s)", HCI_DEBUG_PATH,
+                 !strncmp(w, "lan", 3) ? "console and LAN" : "console only; write lan in the file for the LAN");
     }
     {
         char ct[32] = "";
@@ -4014,6 +4066,7 @@ int main(void)
     (void)hb_rest_sys_avail();
     g_game_thr_up = pthread_create(&g_game_thr, NULL, game_thread, NULL) == 0;
     g_rest_thr_up = pthread_create(&g_rest_thr, NULL, rest_thread, NULL) == 0;
+    g_usb_thr_up = pthread_create(&g_usb_thr, NULL, usb_thread, NULL) == 0;
     (void)diag_save();
 
     if (!headset_ini_load(&ini) && !ini.have_addr)
@@ -4361,6 +4414,10 @@ out:
     if (g_rest_thr_up) {
         g_game_quit = 1;
         pthread_join(g_rest_thr, NULL);
+    }
+    if (g_usb_thr_up) {
+        g_game_quit = 1;
+        pthread_join(g_usb_thr, NULL);
     }
     http_stop();
     persist_gain_if_dirty();

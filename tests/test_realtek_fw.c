@@ -382,7 +382,16 @@ static void test_ensure(const char *dir)
     snprintf(path, sizeof path, "%s/rtl8761bu_config.bin", dir);
     CHECK(stat(path, &st) == 0 && st.st_size == 6, "rtl8761bu_config.bin size");
     n = hb_rtl_ensure_firmware_dir(dir);
-    CHECK(n == 0, "second ensure is a no-op when sizes match (%d)", n);
+    CHECK(n == 0, "second ensure is a no-op when the files match (%d)", n);
+    {
+        /* Same size, different bytes: rewritten (review 10). */
+        FILE *f;
+        snprintf(path, sizeof path, "%s/rtl8761bu_config.bin", dir);
+        f = fopen(path, "wb");
+        if (f) { fwrite("XXXXXX", 1, 6, f); fclose(f); }
+        n = hb_rtl_ensure_firmware_dir(dir);
+        CHECK(n == 1, "a same-size file with other bytes is rewritten (%d)", n);
+    }
 }
 
 int main(int argc, char **argv)

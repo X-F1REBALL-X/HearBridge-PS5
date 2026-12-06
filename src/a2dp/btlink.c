@@ -104,6 +104,7 @@ typedef struct {
 typedef struct {
     uint16_t len;
     unsigned char media;      /* A2DP media: may be dropped when late */
+    unsigned char cont;       /* continuation fragment (PB=01) of the item before it */
     long due;                 /* media: earliest send time (pacing) */
     unsigned char d[HCI_PKT_MAX];
 } txq_item;
@@ -140,6 +141,8 @@ struct btlink {
     char name[64];
 
     unsigned acl_mtu;
+    unsigned long frag_pdus;   /* L2CAP frames over the ACL MTU, sent in fragments (#40) */
+    int ncp_warned;            /* "no Number of Completed Packets" said once (#25) */
     acl_pool pool;
     txq_item txq[TXQ_MAX];
     int txq_head, txq_n, txq_media;
@@ -230,6 +233,18 @@ static void pool_credit(acl_pool *p, int n, int from_event)
     acl_pool_credit(p, n, from_event, now_ms());
 }
 
+/* Run totals for /api/diag (all links of this run). */
+static unsigned long g_frag_total;     /* L2CAP frames sent in ACL fragments (#40) */
+static unsigned long g_ncp_warns;      /* links where no completed-packet events came (#25) */
+static int g_ncp_missing;              /* the current link has none right now */
+
+void btlink_radio_counts(unsigned long *frag, unsigned long *ncp_warns, int *ncp_missing)
+{
+    if (frag) *frag = g_frag_total;
+    if (ncp_warns) *ncp_warns = g_ncp_warns;
+    if (ncp_missing) *ncp_missing = g_ncp_missing;
+}
+
 static void pool_fallback(acl_pool *p, long now)
 {
     acl_pool_fallback(p, now);
@@ -255,14 +270,30 @@ static void tx_flush(btlink *l)
         l->txq_head = (l->txq_head + 1) % TXQ_MAX;
         l->txq_n--;
     }
+    if (!l->ncp_warned && l->pool.sent >= 50 && l->pool.cred_evt == 0) {
+        /* #25: on MediaTek after a power cycle the controller stopped
+         * reporting completed packets; everything then runs on the timed
+         * refill, round trips grow and AVDTP setup times out. Say it once
+         * in plain words so a log shows it without reading the counters. */
+        l->ncp_warned = 1;
+        g_ncp_warns++;
+        g_ncp_missing = 1;
+        log_line("acl: WARNING no Number of Completed Packets from the controller after %lu packets "
+                 "(%d buffers of %u bytes): credits come from the timer only, expect slow replies",
+                 l->pool.sent, l->pool.limit, l->acl_mtu);
+    } else if (l->ncp_warned == 1 && l->pool.cred_evt > 0) {
+        l->ncp_warned = 2;
+        g_ncp_missing = 0;
+        log_line("acl: Number of Completed Packets seen again (%lu)", l->pool.cred_evt);
+    }
     if (now - l->pool.last_stats_ms >= 1000 && l->pool.sent) {
         acl_pool *p = &l->pool;
         log_line("acl: sent=%lu queued=%lu dropped=%lu (media %lu) credits evt=%lu fallback=%lu "
                  "outstanding=%d/%d q=%d media=%d maxq=%lu gap avg=%ldms max=%ldms "
-                 "refill-after=%ldms stalls=%lu",
+                 "refill-after=%ldms stalls=%lu frag=%lu",
                  p->sent, p->queued, p->dropped, p->media_dropped, p->cred_evt, p->cred_fb,
                  p->outstanding, p->limit, l->txq_n, l->txq_media, p->max_q, p->gap_avg,
-                 p->longest_gap, acl_pool_idle_limit(p), p->stalls);
+                 p->longest_gap, acl_pool_idle_limit(p), p->stalls, l->frag_pdus);
         p->longest_gap = 0;
         p->last_stats_ms = now;
     }
@@ -274,6 +305,20 @@ static chan *chan_by_scid(btlink *l, unsigned scid)
     for (; c < end; c++)
         if (c->st != CH_CLOSED && c->scid == scid) return c;
     return NULL;
+}
+
+/* Next local CID: dynamic range 0x0040..0xFFFF, wraps instead of running
+ * past 16 bits (put16 would cut it), and skips one still in use (review 9). */
+static unsigned alloc_scid(btlink *l)
+{
+    int tries;
+    for (tries = 0; tries < 0x10000; tries++) {
+        unsigned cid = l->next_scid;
+        l->next_scid = cid >= 0xFFFF ? 0x0040 : cid + 1;
+        if (cid < 0x0040 || cid > 0xFFFF) continue;
+        if (!chan_by_scid(l, cid)) return cid;
+    }
+    return 0x0040;
 }
 
 static chan *chan_free_slot(btlink *l)
@@ -302,6 +347,16 @@ static void txq_remove(btlink *l, int k)
     l->pool.dropped++;
 }
 
+/* Removes item k and the continuation fragments right after it, so a
+ * fragmented L2CAP frame is never cut in the queue (#40). txq_remove keeps
+ * the later items where they are, so they move up to index k. */
+static void txq_drop_unit(btlink *l, int k)
+{
+    txq_remove(l, k);
+    while (k < l->txq_n && l->txq[(l->txq_head + k) % TXQ_MAX].cont)
+        txq_remove(l, k);
+}
+
 /* Drops the oldest queued media packet (whole packet: the sink just sees an
  * RTP sequence gap, never a cut frame). 1 if one was dropped. */
 static int txq_drop_oldest_media(btlink *l)
@@ -309,60 +364,131 @@ static int txq_drop_oldest_media(btlink *l)
     int k;
     for (k = 0; k < l->txq_n; k++)
         if (l->txq[(l->txq_head + k) % TXQ_MAX].media) {
-            txq_remove(l, k);
+            txq_drop_unit(l, k);
             l->pool.media_dropped++;
             return 1;
         }
     return 0;
 }
 
-/* One basic-mode L2CAP frame in one ACL packet (no fragmentation). */
-static int l2_send_raw(btlink *l, unsigned cid, const unsigned char *d, int len)
+/* Oldest item that starts a frame (a leading continuation belongs to a frame
+ * whose first part already went out: dropping it would cut that frame). */
+static int txq_oldest_start(const btlink *l)
 {
-    unsigned char pkt[HCI_PKT_MAX];
-    const int frame = 4 + len;           /* L2CAP header + payload */
+    int k;
+    for (k = 0; k < l->txq_n; k++)
+        if (!l->txq[(l->txq_head + k) % TXQ_MAX].cont) return k;
+    return 0;
+}
 
-    if (!l->connected) return 0;
-    if (frame + 4 > (int)sizeof pkt || (l->acl_mtu && frame > (int)l->acl_mtu)) {
-        log_line("l2cap: %d-byte frame too large", len);
-        return 0;
-    }
-    /* ACL header: handle | PB=10 (first, flushable); then L2CAP len, CID. */
-    put16(pkt + 0, 0x2000u | (l->handle & 0x0FFFu));
-    put16(pkt + 2, (unsigned)frame);
-    put16(pkt + 4, (unsigned)len);
-    put16(pkt + 6, cid);
-    if (len > 0) memcpy(&pkt[8], d, (size_t)len);
+/* Send one ACL packet now, or queue it (keeps order). first = PB=10, the
+ * start of an L2CAP frame; continuation fragments (PB=01) are never paced
+ * or dropped on their own. */
+static int acl_submit(btlink *l, const unsigned char *pkt, int n, int first)
+{
+    const int media = l->tx_is_media && first;
 
     tx_flush(l);
     {
         long due = 0, now = now_ms();
-        if (l->tx_is_media) {
+        if (media) {
             /* Pace media on a monotonic clock, one packet per its audio
              * length, so credits are not taken in bursts. A backlog (clock
              * in the past) is sent as fast as credits allow. */
             due = acl_pace_due(&l->media_clock, l->media_dur_ms, now, l->txq_media);
         }
-        if (l->txq_n == 0 && l->pool.outstanding < l->pool.limit && due <= now)
-            return tx_write(l, pkt, frame + 4);
+        if (l->txq_n == 0 && l->pool.outstanding < l->pool.limit && due <= now) {
+            if (tx_write(l, pkt, n)) return 1;
+            /* Refused only because the transport's send ring is full:
+             * queue it below, it goes out later in order. Anything else
+             * is a real failure. */
+            if (!l->hci.ops->send_full || !l->hci.ops->send_full(l->hci.ctx)) return 0;
+        }
         l->cur_due = due;
     }
     /* Queue (keep order). Media is capped per link and only beyond the cap
      * the oldest whole packet goes (RTP seq gap, timestamps continuous);
      * signalling is never dropped while there is media to drop. */
-    if (l->tx_is_media && l->txq_media >= (l->media_cap > 0 ? l->media_cap : MEDIA_Q_DEFAULT))
+    if (media && l->txq_media >= (l->media_cap > 0 ? l->media_cap : MEDIA_Q_DEFAULT))
         (void)txq_drop_oldest_media(l);
-    if (l->txq_n == TXQ_MAX && !txq_drop_oldest_media(l)) txq_remove(l, 0);
+    if (l->txq_n == TXQ_MAX && !txq_drop_oldest_media(l)) txq_drop_unit(l, txq_oldest_start(l));
     {
         txq_item *it = &l->txq[(l->txq_head + l->txq_n) % TXQ_MAX];
-        it->media = (unsigned char)(l->tx_is_media != 0);
+        it->media = (unsigned char)media;
+        it->cont = (unsigned char)!first;
         it->due = it->media ? l->cur_due : 0;
         if (it->media) l->txq_media++;
-        it->len = (uint16_t)(frame + 4);
-        memcpy(it->d, pkt, (size_t)(frame + 4));
+        it->len = (uint16_t)n;
+        memcpy(it->d, pkt, (size_t)n);
         l->txq_n++;
         l->pool.queued++;
         if ((unsigned long)l->txq_n > l->pool.max_q) l->pool.max_q = (unsigned long)l->txq_n;
+    }
+    return 1;
+}
+
+/* Largest ACL payload one packet of ours carries: the controller's ACL MTU
+ * (Read Buffer Size), never more than our packet buffer holds. */
+static int acl_chunk(const btlink *l)
+{
+    int c = l->acl_mtu ? (int)l->acl_mtu : 1021;
+    if (c > HCI_PKT_MAX - 4) c = HCI_PKT_MAX - 4;
+    return c;
+}
+
+#define L2_FRAME_MAX 2048
+
+/* One basic-mode L2CAP frame. It goes in one ACL packet when it fits the
+ * controller's ACL MTU; a bigger one is split into ACL fragments (PB=10,
+ * then PB=01) instead of being dropped (#40: it used to be dropped with only
+ * a log line, so the page said Streaming while the headset got nothing). */
+static int l2_send_raw(btlink *l, unsigned cid, const unsigned char *d, int len)
+{
+    static unsigned char pdu[4 + L2_FRAME_MAX];
+    unsigned char pkt[HCI_PKT_MAX];
+    const int frame = 4 + len;           /* L2CAP header + payload */
+    const int chunk = acl_chunk(l);
+    int off, nfrag, k;
+
+    if (!l->connected) return 0;
+    if (len < 0 || len > L2_FRAME_MAX) {
+        log_line("l2cap: %d-byte frame too large for HearBridge (max %d), not sent", len, L2_FRAME_MAX);
+        return 0;
+    }
+    put16(pdu + 0, (unsigned)len);
+    put16(pdu + 2, cid);
+    if (len > 0) memcpy(pdu + 4, d, (size_t)len);
+
+    if (frame <= chunk) {
+        /* ACL header: handle | PB=10 (first, flushable); then the frame. */
+        put16(pkt + 0, 0x2000u | (l->handle & 0x0FFFu));
+        put16(pkt + 2, (unsigned)frame);
+        memcpy(pkt + 4, pdu, (size_t)frame);
+        return acl_submit(l, pkt, frame + 4, 1);
+    }
+
+    nfrag = (frame + chunk - 1) / chunk;
+    if (nfrag > TXQ_MAX / 2) {
+        log_line("l2cap: %d-byte frame needs %d fragments of %d, not sent", len, nfrag, chunk);
+        return 0;
+    }
+    g_frag_total++;
+    if (l->frag_pdus++ == 0 || (l->frag_pdus & 1023) == 0)
+        log_line("l2cap: %d-byte frame over the ACL MTU %d, sent in %d fragments (%lu so far%s)",
+                 len, chunk, nfrag, l->frag_pdus, l->tx_is_media ? ", media" : "");
+    /* Room for every fragment first, so no older drop can cut this frame. */
+    while (TXQ_MAX - l->txq_n < nfrag && txq_drop_oldest_media(l)) ;
+    if (TXQ_MAX - l->txq_n < nfrag) {
+        log_line("l2cap: queue full, %d-byte frame not sent", len);
+        return 0;
+    }
+    for (off = 0, k = 0; off < frame; off += chunk, k++) {
+        int n = frame - off < chunk ? frame - off : chunk;
+        /* PB=10 first fragment, PB=01 continuing fragment. */
+        put16(pkt + 0, (k == 0 ? 0x2000u : 0x1000u) | (l->handle & 0x0FFFu));
+        put16(pkt + 2, (unsigned)n);
+        memcpy(pkt + 4, pdu + off, (size_t)n);
+        if (!acl_submit(l, pkt, n + 4, k == 0)) return 0;
     }
     return 1;
 }
@@ -691,8 +817,7 @@ static void on_signaling(btlink *l, const unsigned char *d, int len)
                     memset(inc, 0, sizeof *inc);
                     inc->psm = psm;
                     inc->inbound = 1;
-                    inc->scid = l->next_scid++;
-                    if (l->next_scid < 0x0040) l->next_scid = 0x0040;
+                    inc->scid = alloc_scid(l);
                     inc->dcid = their_cid;
                     chan_set(inc, CH_CONFIG);
                     put16(out, inc->scid);
@@ -1711,11 +1836,6 @@ unsigned btlink_handle(const btlink *l)
     return l ? l->handle : 0;
 }
 
-const unsigned char *btlink_addr(const btlink *l)
-{
-    return l ? l->addr : NULL;
-}
-
 int btlink_pump(btlink *l, int timeout_ms)
 {
     unsigned char buf[HCI_PKT_MAX];
@@ -2291,8 +2411,7 @@ unsigned btlink_chan_open(btlink *l, unsigned psm, int timeout_ms)
     memset(c, 0, sizeof *c);
     c->psm = psm;
     c->inbound = 0;
-    c->scid = l->next_scid++;
-    if (l->next_scid < 0x0040) l->next_scid = 0x0040;
+    c->scid = alloc_scid(l);
     chan_set(c, CH_CONNECTING);
     put16(r, psm);
     put16(r + 2, c->scid);
@@ -2525,6 +2644,16 @@ unsigned btlink_chan_peer_mtu(const btlink *l, unsigned scid)
     return 0;
 }
 
+void btlink_test_set_next_cid(btlink *l, unsigned cid)
+{
+    if (l) l->next_scid = cid;
+}
+
+int btlink_acl_payload_max(const btlink *l)
+{
+    return l ? acl_chunk(l) - 4 : 1021 - 4;
+}
+
 int btlink_l2_send_media(btlink *l, unsigned scid, const unsigned char *d, int len)
 {
     int r;
@@ -2549,11 +2678,6 @@ long btlink_acl_gap_avg(const btlink *l)
 long btlink_tx_dropped(const btlink *l)
 {
     return l ? (long)l->pool.media_dropped : 0;
-}
-
-int btlink_tx_queue_max(void)
-{
-    return MEDIA_Q_MAX;
 }
 
 int btlink_media_cap(const btlink *l)

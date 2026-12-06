@@ -50,11 +50,7 @@ a2dp_session *a2dp_open(hci_t hci, const a2dp_open_opts *opts);
 
 void a2dp_close(a2dp_session *s);
 
-/* 1 if controller answered (BD_ADDR known). */
-int a2dp_controller_ok(const a2dp_session *s);
 
-/* Copies local BD_ADDR if known. Returns 0 if unknown. */
-int a2dp_local_addr(const a2dp_session *s, unsigned char out[6]);
 
 /* Classic inquiry. Fills out[0..*nfound). Returns 1 if inquiry completed
  * (even with zero devices), 0 on transport/command failure.
@@ -75,9 +71,6 @@ void a2dp_rank_log_reset(void);
 int a2dp_rank_sinks(const a2dp_inq_dev *found, int n,
                     const unsigned char prefer_addr[6], int *order, int max);
 
-/* First candidate from a2dp_rank_sinks, or -1. */
-int a2dp_pick_sink(const a2dp_inq_dev *found, int n,
-                   const unsigned char prefer_addr[6]);
 
 /* Create ACL + SSP auth/encrypt (Secure Simple Pairing, Core Vol 3 Part C). Stores link
  * key under /data/hearbridge/headset.ini on success. Disconnects after.

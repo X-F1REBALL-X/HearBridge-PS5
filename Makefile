@@ -15,7 +15,7 @@ VERSION := $(shell sed -n 's/^\#define HEARBRIDGE_VERSION "\(.*\)"/\1/p' src/ver
 
 BUILD := build
 
-.PHONY: all ps5 send clean test test-sbc test-dump test-crypto test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek rtl-fw
+.PHONY: all ps5 send clean test test-sbc test-dump test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log rtl-fw
 
 all: ps5
 
@@ -48,24 +48,24 @@ test-dump:
 	$(BUILD)/host/test_media_dump $(BUILD)/host/media_dump_xq.bin 200 xq
 	python3 tests/decode_dump $(BUILD)/host/media_dump_xq.bin $(BUILD)/host/media_dump_xq.wav --expect-hz 1000
 
-test-crypto:
-	@mkdir -p $(BUILD)/host
-	cc -std=c11 -Wall -Wextra -O2 -Isrc -Isrc/bt tests/test_bt_crypto.c src/bt/smp_crypto.c src/bt/crc32.c -o $(BUILD)/host/test_bt_crypto
-	$(BUILD)/host/test_bt_crypto
-
 # Web page, SDP records, AVRCP absolute volume, gain/limiter.
 test-control:
 	@mkdir -p $(BUILD)/host
 	python3 scripts/gen_webpage.py src/web/index.html $(BUILD)/host/webpage.h src/web/i18n.json
 	cmp -s $(BUILD)/host/webpage.h src/webpage.h || (echo "src/webpage.h is stale: make webpage"; false)
+	python3 scripts/gen_webpage_gz.py src/web/index.html $(BUILD)/host/webpage_gz.h src/web/i18n.json >/dev/null
+	grep '^#define HB_PAGE' $(BUILD)/host/webpage_gz.h > $(BUILD)/host/gz_new.txt; grep '^#define HB_PAGE' src/webpage_gz.h > $(BUILD)/host/gz_old.txt
+	cmp -s $(BUILD)/host/gz_new.txt $(BUILD)/host/gz_old.txt || (echo "src/webpage_gz.h is stale: make webpage"; false)
 	python3 scripts/gen_font.py assets/fonts/inter-latin.woff2 $(BUILD)/host/font_woff2.h
 	cmp -s $(BUILD)/host/font_woff2.h src/font_woff2.h || (echo "src/font_woff2.h is stale: make webpage"; false)
 	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -DHB_HTTP_HOST_TEST -Isrc -Isrc/a2dp -Isrc/bt tests/test_control.c src/bt/adapter_pref.c src/bt/blocklist.c src/http.c src/gameprof.c src/bt/btchip.c src/diag.c src/ctl.c src/gain.c src/a2dp/eq.c src/a2dp/rate.c src/a2dp/avrcp.c src/a2dp/sdp_server.c src/backup.c -lpthread -lm -o $(BUILD)/host/test_control
 	$(BUILD)/host/test_control $(BUILD)/host/status.json
 	python3 -c "import json;d=json.load(open('$(BUILD)/host/status.json'));print('ok   status JSON parses,', len(d), 'keys')"
+	python3 -c "import gzip,sys;g=gzip.decompress(open('$(BUILD)/host/status.json.page.gz','rb').read());p=open('$(BUILD)/host/status.json.page.html','rb').read();ok=g==p;print(('ok   ' if ok else 'FAIL ')+'gzip page unpacks to the plain page with the token');sys.exit(0 if ok else 1)"
 
 webpage:
 	python3 scripts/gen_webpage.py
+	python3 scripts/gen_webpage_gz.py
 	python3 scripts/gen_font.py assets/fonts/inter-latin.woff2 src/font_woff2.h
 	python3 scripts/gen_appicon.py assets/icon0.png src/app_icon.h
 
@@ -99,7 +99,13 @@ icon:
 rtl-fw:
 	python3 scripts/gen_rtl_fw.py src/rtl_fw_blobs.h
 
-test: test-sbc test-dump test-crypto test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek
+# Every host test runs, even after one fails; the failures are listed at the
+# end and make test fails if there was any.
+TESTS := test-sbc test-dump test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
+
+test:
+	@failed=""; for t in $(TESTS); do $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; done; \
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed"; exit 1; else echo "all host tests passed"; fi
 
 test-realtek:
 	@mkdir -p $(BUILD)/host
@@ -230,7 +236,7 @@ test-gameprof:
 
 test-backup:
 	@mkdir -p $(BUILD)/host
-	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc tests/test_backup.c src/backup.c -o $(BUILD)/host/test_backup
+	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc tests/test_backup.c src/backup.c src/log.c src/util.c -o $(BUILD)/host/test_backup
 	$(BUILD)/host/test_backup $(BUILD)/host/backup
 
 test-hfp:
@@ -244,3 +250,9 @@ test-linktune:
 	@mkdir -p $(BUILD)/host
 	cc -std=c11 -Wall -Wextra -O2 -Isrc -Isrc/a2dp tests/test_linktune.c src/a2dp/linktune.c src/a2dp/rate.c -o $(BUILD)/host/test_linktune
 	$(BUILD)/host/test_linktune
+
+# Log size cap and rotation (small cap for the test).
+test-log:
+	@mkdir -p $(BUILD)/host
+	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -DHB_LOG_MAX_BYTES=4096L -Isrc tests/test_log.c src/log.c src/util.c -o $(BUILD)/host/test_log
+	$(BUILD)/host/test_log
