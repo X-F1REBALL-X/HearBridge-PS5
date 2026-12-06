@@ -15,6 +15,8 @@
 
 /* ACL handle of a raw ACL frame (no H4 byte), -1 if too short. */
 int hb_acl_frame_handle(const unsigned char *f, int n);
+/* 1 = an ACL frame that continues an L2CAP frame (PB=01), not a start. */
+int hb_acl_frame_is_cont(const unsigned char *f, int n);
 /* Handle of a successful Disconnection Complete event (code, len, params),
  * -1 for any other event. */
 int hb_evt_disc_handle(const unsigned char *ev, int n);

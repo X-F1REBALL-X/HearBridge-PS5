@@ -8,6 +8,12 @@ int hb_acl_frame_handle(const unsigned char *f, int n)
     return (f[0] | (f[1] << 8)) & 0x0FFF;
 }
 
+int hb_acl_frame_is_cont(const unsigned char *f, int n)
+{
+    if (!f || n < 4) return 0;
+    return ((f[1] >> 4) & 0x3) == 0x1;
+}
+
 int hb_evt_disc_handle(const unsigned char *ev, int n)
 {
     if (!ev || n < 6 || ev[0] != 0x05 || ev[2] != 0) return -1;

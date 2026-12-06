@@ -368,8 +368,13 @@ static int acl_submit(btlink *l, const unsigned char *pkt, int n, int first)
              * in the past) is sent as fast as credits allow. */
             due = acl_pace_due(&l->media_clock, l->media_dur_ms, now, l->txq_media);
         }
-        if (l->txq_n == 0 && l->pool.outstanding < l->pool.limit && due <= now)
-            return tx_write(l, pkt, n);
+        if (l->txq_n == 0 && l->pool.outstanding < l->pool.limit && due <= now) {
+            if (tx_write(l, pkt, n)) return 1;
+            /* Refused only because the transport's send ring is full:
+             * queue it below, it goes out later in order. Anything else
+             * is a real failure. */
+            if (!l->hci.ops->send_full || !l->hci.ops->send_full(l->hci.ctx)) return 0;
+        }
         l->cur_due = due;
     }
     /* Queue (keep order). Media is capped per link and only beyond the cap

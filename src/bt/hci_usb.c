@@ -119,13 +119,17 @@ static struct usb_hci *g_open;
 
 /* ---- rings ------------------------------------------------------------ */
 
-static void ring_put(struct ring *r, const unsigned char *p, int n)
+/* Input rings (events, ACL in) evict the oldest when full. The send ring
+ * never does (evict = 0): its oldest frame may be on the wire, and dropping
+ * a frame could cut a fragmented L2CAP frame. Returns 0 when not stored. */
+static int ring_put_ex(struct ring *r, const unsigned char *p, int n, int evict)
 {
     struct pkt *dst;
-    if (n <= 0) return;
+    if (n <= 0) return 0;
     if (n > HCI_PKT_MAX) n = HCI_PKT_MAX;
-    if (r->count == RING_DEPTH) {            /* evict the oldest */
-        r->head = (r->head + 1) % RING_DEPTH;
+    if (r->count == RING_DEPTH) {
+        if (!evict) return 0;
+        r->head = (r->head + 1) % RING_DEPTH;   /* evict the oldest */
         r->count--;
         r->overwritten++;
     }
@@ -133,6 +137,12 @@ static void ring_put(struct ring *r, const unsigned char *p, int n)
     dst->len = (uint16_t)n;
     memcpy(dst->data, p, (size_t)n);
     r->count++;
+    return 1;
+}
+
+static void ring_put(struct ring *r, const unsigned char *p, int n)
+{
+    (void)ring_put_ex(r, p, n, 1);
 }
 
 static const struct pkt *ring_peek(const struct ring *r)
@@ -415,7 +425,21 @@ static int reap(struct usb_hci *u)
             if (!g_yielding) arm_read(u, idx);
         } else if (idx == u->tx_slot) {
             if (!st) { ring_drop(&u->txq); u->n_acl_out++; hb_txpath_sent(&u->tp); }
-            else ring_drop(&u->txq);       /* do not spin on a bad frame */
+            else {
+                /* Do not spin on a bad frame. Its L2CAP frame cannot be
+                 * completed now, so its queued continuation fragments go
+                 * too: the headset never sees a cut frame glued to the next. */
+                const struct pkt *hd = ring_peek(&u->txq);
+                int h = hd ? hb_acl_frame_handle(hd->data, hd->len) : -1, cut = 0;
+                ring_drop(&u->txq);
+                while ((hd = ring_peek(&u->txq)) && hb_acl_frame_is_cont(hd->data, hd->len) &&
+                       hb_acl_frame_handle(hd->data, hd->len) == h) {
+                    ring_drop(&u->txq);
+                    cut++;
+                }
+                log_line("hci_usb: send failed (status %d), frame dropped%s", st,
+                         cut ? " with the rest of its L2CAP frame" : "");
+            }
             tx_kick(u);
         }
     }
@@ -586,9 +610,19 @@ static int op_acl_send(void *self, const unsigned char *frame, int nbytes)
 {
     struct usb_hci *u = self;
     if (u->dead || !frame || nbytes < 4 || nbytes > HCI_PKT_MAX) return 0;
-    ring_put(&u->txq, frame, nbytes);
+    if (!ring_put_ex(&u->txq, frame, nbytes, 0)) {
+        /* Full: the caller keeps the frame and tries again (btlink queue). */
+        tx_kick(u);
+        return 0;
+    }
     tx_kick(u);
     return 1;
+}
+
+static int op_send_full(void *self)
+{
+    const struct usb_hci *u = self;
+    return !u->dead && u->txq.count == RING_DEPTH;
 }
 
 static void op_diag(void *self)
@@ -657,6 +691,7 @@ static const hci_ops usb_ops = {
     .acl_send   = op_acl_send,
     .diag       = op_diag,
     .close      = op_close,
+    .send_full  = op_send_full,
 };
 
 /* ---- discovery ------------------------------------------------------------ */

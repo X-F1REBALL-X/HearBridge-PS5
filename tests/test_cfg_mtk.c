@@ -73,6 +73,8 @@ static void peer_cfg_req(int i)
     pc[i].sent_cfg = 1;
 }
 
+/* Transport send ring full for this many pumps / dead (review item 5). */
+static int refuse, dead_tx;
 /* Data frames we sent (not signalling), for the fragmentation check (#40). */
 static unsigned char capd[16][1100]; static int capn[16], ncap, cap_on;
 
@@ -80,6 +82,7 @@ static int f_send(void *s, const unsigned char *f, int n)
 {
     unsigned char e[7] = { 0x13, 5, 1 };
     (void)s;
+    if (refuse > 0 || dead_tx) return 0;           /* send ring full / transport dead */
     if (cap_on && ncap < 16 && n <= 1100 && !(n >= 8 && (get16(f) & 0x3000) == 0x2000 && get16(f + 6) == 1)) {
         memcpy(capd[ncap], f, (size_t)n);
         capn[ncap++] = n;
@@ -146,9 +149,10 @@ static int f_event(void *s, unsigned char *d, int cap)
     memcpy(d, evq[evh % 64], (size_t)n); evh++;
     return n;
 }
-static int f_pump(void *s, int ms) { (void)s; if (ms > 0) usleep((useconds_t)(ms > 5 ? 5 : ms) * 1000); return 1; }
+static int f_pump(void *s, int ms) { (void)s; if (refuse > 0) refuse--; if (ms > 0) usleep((useconds_t)(ms > 5 ? 5 : ms) * 1000); return 1; }
+static int f_full(void *s) { (void)s; return refuse > 0 && !dead_tx; }
 static int f_cmd(void *s, unsigned op, const void *a, int n) { (void)s; (void)op; (void)a; (void)n; return 1; }
-static const hci_ops OPS = { f_acl, f_event, f_pump, f_cmd, f_send, NULL, NULL };
+static const hci_ops OPS = { f_acl, f_event, f_pump, f_cmd, f_send, NULL, NULL, f_full };
 
 static int fails;
 #define CHECK(c, m) do { if (c) printf("ok   %s\n", m); else { printf("FAIL %s\n", m); fails++; } } while (0)
@@ -310,6 +314,20 @@ int main(void)
         CHECK(btlink_l2_send_media(l, media, pay, 200), "acl 300: 200-byte media frame accepted");
         run(l, 100);
         CHECK(ncap == 1 && (get16(capd[0]) & 0x3000) == 0x2000, "acl 300: a frame that fits is one packet");
+        /* Transport send ring full: nothing is lost, the 3 fragments go
+         * out later, in order and together. */
+        ncap = 0; refuse = 6;
+        CHECK(btlink_l2_send_media(l, media, pay, 800), "ring full: 800-byte frame queued, not refused");
+        CHECK(ncap == 0, "ring full: nothing sent yet");
+        run(l, 200);
+        pb_ok = ncap == 3;
+        for (i = 0; i < ncap; i++)
+            if ((get16(capd[i]) & 0x3000) != (i == 0 ? 0x2000u : 0x1000u)) pb_ok = 0;
+        CHECK(pb_ok, "ring full: later sent as PB=10, PB=01, PB=01, nothing cut");
+        /* Dead transport: a real failure, not a silent queue. */
+        dead_tx = 1;
+        CHECK(!btlink_l2_send_media(l, media, pay, 200), "dead transport: send reports failure");
+        dead_tx = 0;
         cap_on = 0;
         btlink_destroy(l);
     }
