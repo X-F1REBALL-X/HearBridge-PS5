@@ -21,6 +21,8 @@
 #include "blocklist.h"
 #ifndef HB_HTTP_HOST_TEST
 #include "hcidbg.h"
+#include "acl_track.h"
+#include "btlink.h"
 #endif
 
 #include <stdio.h>
@@ -670,6 +672,19 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
             strcpy(dt, "no diagnostics collected yet\n");
             n = (int)strlen(dt);
         }
+#ifndef HB_HTTP_HOST_TEST
+        {
+            /* Radio counters of this run (#40 fragments, #25 completed
+             * packets, #61 links going down, any owner). */
+            unsigned long fr = 0, nw = 0, d[4];
+            int miss = 0;
+            btlink_radio_counts(&fr, &nw, &miss);
+            acl_track_down_counts(d);
+            n += snprintf(dt + n, 400, "radio: %lu L2CAP frame(s) sent in fragments; no completed-packet events on %lu link(s)%s; "
+                          "links down (any owner): %lu radio lost, %lu closed by the other side, %lu closed here, %lu other\n",
+                          fr, nw, miss ? " (right now too)" : "", d[0], d[1], d[2], d[3]);
+        }
+#endif
         /* The last log lines of this run, with their times. */
         dt[n++] = '\n';
         n += snprintf(dt + n, 64, "--- log tail (this run) ---\n");

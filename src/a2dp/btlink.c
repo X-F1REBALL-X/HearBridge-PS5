@@ -233,6 +233,18 @@ static void pool_credit(acl_pool *p, int n, int from_event)
     acl_pool_credit(p, n, from_event, now_ms());
 }
 
+/* Run totals for /api/diag (all links of this run). */
+static unsigned long g_frag_total;     /* L2CAP frames sent in ACL fragments (#40) */
+static unsigned long g_ncp_warns;      /* links where no completed-packet events came (#25) */
+static int g_ncp_missing;              /* the current link has none right now */
+
+void btlink_radio_counts(unsigned long *frag, unsigned long *ncp_warns, int *ncp_missing)
+{
+    if (frag) *frag = g_frag_total;
+    if (ncp_warns) *ncp_warns = g_ncp_warns;
+    if (ncp_missing) *ncp_missing = g_ncp_missing;
+}
+
 static void pool_fallback(acl_pool *p, long now)
 {
     acl_pool_fallback(p, now);
@@ -264,11 +276,14 @@ static void tx_flush(btlink *l)
          * refill, round trips grow and AVDTP setup times out. Say it once
          * in plain words so a log shows it without reading the counters. */
         l->ncp_warned = 1;
+        g_ncp_warns++;
+        g_ncp_missing = 1;
         log_line("acl: WARNING no Number of Completed Packets from the controller after %lu packets "
                  "(%d buffers of %u bytes): credits come from the timer only, expect slow replies",
                  l->pool.sent, l->pool.limit, l->acl_mtu);
     } else if (l->ncp_warned == 1 && l->pool.cred_evt > 0) {
         l->ncp_warned = 2;
+        g_ncp_missing = 0;
         log_line("acl: Number of Completed Packets seen again (%lu)", l->pool.cred_evt);
     }
     if (now - l->pool.last_stats_ms >= 1000 && l->pool.sent) {
@@ -457,6 +472,7 @@ static int l2_send_raw(btlink *l, unsigned cid, const unsigned char *d, int len)
         log_line("l2cap: %d-byte frame needs %d fragments of %d, not sent", len, nfrag, chunk);
         return 0;
     }
+    g_frag_total++;
     if (l->frag_pdus++ == 0 || (l->frag_pdus & 1023) == 0)
         log_line("l2cap: %d-byte frame over the ACL MTU %d, sent in %d fragments (%lu so far%s)",
                  len, chunk, nfrag, l->frag_pdus, l->tx_is_media ? ", media" : "");

@@ -51,6 +51,15 @@ static const char *disc_reason(unsigned r)
     }
 }
 
+/* Links that went down, any owner, by kind of reason (for /api/diag). */
+static unsigned long g_down[4];   /* radio lost, remote closed, closed here, other */
+
+void acl_track_down_counts(unsigned long out[4])
+{
+    int i;
+    for (i = 0; i < 4; i++) out[i] = g_down[i];
+}
+
 /* Name of the device behind a handle, if we saw its Connection Complete. */
 static int addr_of(unsigned h, unsigned char out[6])
 {
@@ -114,6 +123,8 @@ void acl_track_event(const unsigned char *ev, int n, long now)
              * with the reason, so a dropped pad can be matched to what
              * HearBridge was doing at that moment. */
             unsigned char a[6];
+            unsigned r = ev[5];
+            g_down[(r == 0x08 || r == 0x22) ? 0 : (r == 0x13 || r == 0x14 || r == 0x15) ? 1 : r == 0x16 ? 2 : 3]++;
             if (addr_of(h, a))
                 log_line("acl: link %#05x (%02X:%02X:%02X:%02X:%02X:%02X) down, reason %#04x %s", h,
                          a[5], a[4], a[3], a[2], a[1], a[0], ev[5], disc_reason(ev[5]));

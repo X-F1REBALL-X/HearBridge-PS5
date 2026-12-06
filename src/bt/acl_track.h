@@ -28,5 +28,9 @@ unsigned acl_track_handle_epoch(unsigned handle);
 /* Last page scan repetition mode and clock offset (bit15 = valid) seen for
  * addr from inquiry results or Read Clock Offset. 1 if any is known. */
 int acl_track_page_params(const unsigned char addr[6], unsigned char *psrm, unsigned *clock);
+/* ACL links seen going down this run, any owner (a DualSense too):
+ * [0] radio lost (0x08 / 0x22), [1] remote side closed (0x13-0x15),
+ * [2] closed by this console (0x16), [3] other reasons. */
+void acl_track_down_counts(unsigned long out[4]);
 
 #endif
