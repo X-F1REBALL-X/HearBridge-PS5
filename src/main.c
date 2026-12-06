@@ -3756,7 +3756,9 @@ static void usb_audio_refresh(int force)
 
 static void note_adapter(void)
 {
-    int i, vid = -1, pid = -1;
+    int i, vid = -1, pid = -1, na;
+    char pref[sizeof g_ctl.bt_pref];
+    __typeof__(g_ctl.bt_adapters[0]) ads[HB_BT_NODES_MAX];
     refresh_adapter_picks();
     CTL_LOCK(&g_ctl);
     g_ctl.bt_external = hci_usb_is_external();
@@ -3769,16 +3771,21 @@ static void note_adapter(void)
         g_ctl.chip_vid = -1;
         g_ctl.chip_pid = -1;
     }
+    /* Copies for the log: the page thread can change bt_pref and the
+     * adapter list once the lock is released. */
+    snprintf(pref, sizeof pref, "%s", g_ctl.bt_pref);
+    na = g_ctl.bt_adapters_n;
+    if (na > HB_BT_NODES_MAX) na = HB_BT_NODES_MAX;
+    memcpy(ads, g_ctl.bt_adapters, sizeof ads[0] * (size_t)na);
     CTL_UNLOCK(&g_ctl);
     usb_audio_refresh(1);
     log_line("adapter: using %s (%s), pref=%s, %d Bluetooth adapter(s) listed", hci_usb_node(),
              hci_usb_is_external() ? "USB adapter, the console chip is untouched" : "the console's own chip",
-             g_ctl.bt_pref, g_ctl.bt_adapters_n);
-    for (i = 0; i < g_ctl.bt_adapters_n; i++)
+             pref, na);
+    for (i = 0; i < na; i++)
         log_line("adapter: pick %s = %s (%04x:%04x)%s",
-                 g_ctl.bt_adapters[i].node, g_ctl.bt_adapters[i].label,
-                 g_ctl.bt_adapters[i].vid & 0xffff, g_ctl.bt_adapters[i].pid & 0xffff,
-                 g_ctl.bt_adapters[i].internal ? " [console]" : "");
+                 ads[i].node, ads[i].label, ads[i].vid & 0xffff, ads[i].pid & 0xffff,
+                 ads[i].internal ? " [console]" : "");
 }
 
 /* Rest mode resets the Bluetooth USB device: close everything and open it
@@ -3815,7 +3822,11 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
         }
         CTL_UNLOCK(&g_ctl);
         if (ad) {
-            log_line("reopen: adapter preference changed to %s, trying that", g_ctl.bt_pref);
+            char pref[sizeof g_ctl.bt_pref];
+            CTL_LOCK(&g_ctl);
+            snprintf(pref, sizeof pref, "%s", g_ctl.bt_pref);
+            CTL_UNLOCK(&g_ctl);
+            log_line("reopen: adapter preference changed to %s, trying that", pref);
             attempt = 0;
         }
         left = hb_reopen_delay_ms(attempt++);
@@ -3833,8 +3844,11 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
             char want[32], node[32];
             int sel;
             if (attempt == 1 || attempt % 12 == 0) {
-                log_line("reopen: controller not back yet (try %d, pref=%s)",
-                         attempt, g_ctl.bt_pref);
+                char pref[sizeof g_ctl.bt_pref];
+                CTL_LOCK(&g_ctl);
+                snprintf(pref, sizeof pref, "%s", g_ctl.bt_pref);
+                CTL_UNLOCK(&g_ctl);
+                log_line("reopen: controller not back yet (try %d, pref=%s)", attempt, pref);
                 refresh_adapter_picks();
             }
             /* Explicit ugen that is not a Bluetooth adapter (e.g. a hub): say so. */
