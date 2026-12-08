@@ -22,4 +22,5 @@ public API stops at 330 kbps (MQ):
   `LDACBT_EQMID_END`, so `ldacBT_alter_eqmid_priority()` can walk the
   whole table.
 
-Nothing else is modified. The table itself is upstream.
+Nothing else is modified. The table itself is upstream and is exactly
+the ladder in the LDAC dossier (`~/Scripts/LDAC`, `analysis/ldac-bitrate-ladder.csv`).

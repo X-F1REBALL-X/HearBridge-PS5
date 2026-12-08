@@ -3,7 +3,8 @@
  *
  * The 12-byte Media Codec capability element is
  *   07 0A 00 FF 2D 01 00 00 AA 00 <freq mask> <channel mask>
- * confirmed against BlueZ's avdtp_media_codec_capability / a2dp_ldac_t.
+ * confirmed against the LDAC dossier (docs/LDAC-PLAN.md) and BlueZ's
+ * avdtp_media_codec_capability / a2dp_ldac_t.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef HEARBRIDGE_LDAC_H
 #define HEARBRIDGE_LDAC_H
@@ -58,8 +59,8 @@ int hb_ldac_pick(const hb_ldac_caps *caps, uint8_t cfg[2], const char **why);
 /* Quality presets: HQ / SQ / MQ -> target ladder step. */
 enum { HB_LDAC_EQMID_HQ = 0, HB_LDAC_EQMID_SQ = 1, HB_LDAC_EQMID_MQ = 2 };
 
-/* The 13-step ladder, highest quality first (990 … 138 kbps), from
- * AOSP libldac's bitrate table. */
+/* The 13-step ladder, highest quality first (990 … 138 kbps), from the
+ * driver's bitrate table (docs/LDAC-PLAN.md §3). */
 extern const int hb_ldac_kbps[13];
 int hb_ldac_eqmid_step(int eqmid);        /* preset -> target step 2..14 */
 int hb_ldac_abr_floor_step(int eqmid);    /* preset -> ABR floor step */
