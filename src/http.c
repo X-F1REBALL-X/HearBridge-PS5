@@ -14,6 +14,7 @@
 #include "btchip.h"
 #include "adapter_pref.h"
 #include "hci_usb.h"
+#include "hsprefs.h"
 #include "backup.h"
 #include "avrcp.h"
 #include "version.h"
@@ -876,10 +877,10 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
             c->prefs_dirty = 1;
         }
     } else if (!strcmp(path, "/api/codec")) {
-        /* mode=0 auto, 1 SBC, 2 SBC HQ, 3 SBC-XQ, 4 LDAC (hsprefs.h); the
-         * stream loop switches the headset to it. HQ / XQ / LDAC only when
-         * the connected headset's capabilities allow them (codec_avail). */
-        if (!query_int(q, "mode", &v) || v < 0 || v > 4) goto bad;
+        /* HB_CODEC_* from hsprefs.h; the stream loop switches the headset
+         * to it. Vendor codecs (LDAC, aptX family) only when the connected
+         * headset's capabilities allow them (codec_avail). */
+        if (!query_int(q, "mode", &v) || v < 0 || v >= HB_CODEC_N) goto bad;
         if (v >= 2 && !(c->codec_avail & (1 << v))) {
             CTL_UNLOCK(c);
             return respond(out, max, 409, "application/json",

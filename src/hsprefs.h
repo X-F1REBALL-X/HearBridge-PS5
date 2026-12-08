@@ -6,7 +6,12 @@
 
 #define HB_PREFS_DIR "/data/hearbridge/prefs"
 
-enum { HB_CODEC_AUTO = 0, HB_CODEC_SBC = 1, HB_CODEC_SBC_HQ = 2, HB_CODEC_SBC_XQ = 3, HB_CODEC_LDAC = 4, HB_CODEC_N };
+enum {
+    HB_CODEC_AUTO = 0, HB_CODEC_SBC = 1, HB_CODEC_SBC_HQ = 2,
+    HB_CODEC_SBC_XQ = 3, HB_CODEC_LDAC = 4,
+    HB_CODEC_APTX = 5, HB_CODEC_APTX_HD = 6, HB_CODEC_APTX_LL = 7,
+    HB_CODEC_N
+};
 
 #define HB_EQ_BANDS   5
 #define HB_EQ_MAX_DB 12

@@ -102,7 +102,21 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
                       unsigned char *pkt, int pkt_max)
 {
     int nf = n_sbc_frames > 0 ? n_sbc_frames : 1;
-    if (!s || len <= 0 || 13 + len > pkt_max) return 0;
+    int codec = s ? s->codec.codec : HB_CODEC_SBC;
+    int hdr = 13;
+
+    if (!s || len <= 0) return 0;
+
+    /* Classic aptX and aptX LL send raw coded frames: their payload format
+     * has no RTP header and no A2DP frame-count octet. aptX HD uses the
+     * 12-byte RTP header but, unlike SBC/LDAC, no frame-count octet. */
+    if (codec == HB_CODEC_APTX || codec == HB_CODEC_APTX_LL) {
+        if (len > pkt_max) return 0;
+        memcpy(pkt, sbc_frames, (size_t)len);
+        return len;
+    }
+    if (codec == HB_CODEC_APTX_HD) hdr = 12;
+    if (hdr + len > pkt_max) return 0;
     if (nf > 15) nf = 15;              /* 4-bit NUM field, non-fragmented */
     /* RTP (RFC 3550): V=2 P=0 X=0 CC=0 | M=0 PT=96 | seq | ts | SSRC */
     pkt[0] = 0x80;
@@ -117,12 +131,12 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
     pkt[9] = (unsigned char)(s->rtp_ssrc >> 16);
     pkt[10] = (unsigned char)(s->rtp_ssrc >> 8);
     pkt[11] = (unsigned char)s->rtp_ssrc;
-    /* A2DP SBC media payload header: F=S=L=RFA=0, NUM = frame count */
-    pkt[12] = (unsigned char)(nf & 0x0F);
-    memcpy(pkt + 13, sbc_frames, (size_t)len);
+    if (hdr == 13)                     /* A2DP SBC/LDAC payload header */
+        pkt[12] = (unsigned char)(nf & 0x0F);
+    memcpy(pkt + hdr, sbc_frames, (size_t)len);
     s->rtp_seq++;
     s->rtp_ts += (uint32_t)(samples_in_packet > 0 ? samples_in_packet : 128);
-    return 13 + len;
+    return hdr + len;
 }
 
 /* Dump format: "HBMD1\n" magic, 4-byte SBC IE (as configured), then per

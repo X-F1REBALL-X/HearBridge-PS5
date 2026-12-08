@@ -15,7 +15,7 @@ VERSION := $(shell sed -n 's/^\#define HEARBRIDGE_VERSION "\(.*\)"/\1/p' src/ver
 
 BUILD := build
 
-.PHONY: all ps5 send clean test test-sbc test-dump test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log rtl-fw
+.PHONY: all ps5 send clean test test-sbc test-dump test-ldac test-ldac-enc test-aptx test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log rtl-fw
 
 all: ps5
 
@@ -63,6 +63,17 @@ test-ldac-enc:
 	  src/third_party/libldac/src/ldaclib.c src/third_party/libldac/src/ldacBT.c \
 	  -lm -o $(BUILD)/host/test_ldac_enc
 	$(BUILD)/host/test_ldac_enc
+
+# aptX family wire format and libfreeaptx encoder: capabilities, config,
+# packet framing and the 4/6-byte block geometry.
+test-aptx:
+	@mkdir -p $(BUILD)/host
+	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc -Isrc/a2dp -Isrc/bt \
+	  -Isrc/third_party/libfreeaptx \
+	  tests/test_aptx.c src/a2dp/aptx.c src/a2dp/aptx_enc.c \
+	  src/a2dp/avdtp_media.c src/third_party/libfreeaptx/freeaptx.c \
+	  -lm -o $(BUILD)/host/test_aptx
+	$(BUILD)/host/test_aptx
 
 # Web page, SDP records, AVRCP absolute volume, gain/limiter.
 test-control:
@@ -117,7 +128,7 @@ rtl-fw:
 
 # Every host test runs, even after one fails; the failures are listed at the
 # end and make test fails if there was any.
-TESTS := test-sbc test-dump test-ldac test-ldac-enc test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
+TESTS := test-sbc test-dump test-ldac test-ldac-enc test-aptx test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
 
 test:
 	@failed=""; for t in $(TESTS); do $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; done; \

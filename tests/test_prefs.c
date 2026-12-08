@@ -21,7 +21,7 @@ int main(int argc, char **argv)
     hb_prefs_parse(&p, "codec=xq\nlatency_ms=90\r\neq=on\neq_db=6,3,0,-2,-30\njunk\nfoo=bar\n");
     CHECK(p.codec == HB_CODEC_SBC_XQ && p.latency_ms == 90 && p.eq_on && p.eq_db[0] == 6 &&
           p.eq_db[3] == -2 && p.eq_db[4] == -HB_EQ_MAX_DB, "parse: values read, out-of-range clamped");
-    hb_prefs_parse(&p, "codec=aptx\nlatency_ms=5000\nlatency_ms=x\n");
+    hb_prefs_parse(&p, "codec=opus\nlatency_ms=5000\nlatency_ms=x\n");
     CHECK(p.codec == HB_CODEC_SBC_XQ && p.latency_ms == HB_LAT_MAX_MS, "parse: unknown codec ignored, latency clamped");
     CHECK(hb_prefs_format(&p, buf, sizeof buf) > 0 && strstr(buf, "codec=xq\n") && strstr(buf, "eq_db=6,3,0,-2,-12\n"),
           "format: key=value lines");

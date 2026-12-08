@@ -7,7 +7,8 @@ ELF   := dist/HearBridge-$(VERSION).elf
 BUILD ?= build/ps5
 
 CFLAGS  := -std=c11 -Wall -Wextra -O2 -Isrc -Isrc/bt -Isrc/a2dp \
-           -Isrc/third_party/libldac/inc -Isrc/third_party/libldac/src
+           -Isrc/third_party/libldac/inc -Isrc/third_party/libldac/src \
+           -Isrc/third_party/libfreeaptx
 
 # One build for every firmware. Keep the DT_NEEDED list and its order the
 # same as 1.0.2 (SystemService first): the payload runtime loads these
@@ -27,6 +28,7 @@ SRCS := \
 	src/a2dp/avrcp.c src/a2dp/hfp.c src/a2dp/sdp_server.c src/ctl.c src/gain.c src/http.c \
 	src/a2dp/headset_ini.c src/a2dp/sbc_enc.c src/a2dp/rate.c \
 	src/a2dp/ldac.c src/a2dp/ldac_enc.c \
+	src/a2dp/aptx.c src/a2dp/aptx_enc.c src/third_party/libfreeaptx/freeaptx.c \
 	src/third_party/libldac/src/ldaclib.c src/third_party/libldac/src/ldacBT.c src/a2dp/linktune.c src/a2dp/eq.c src/tile.c src/tile_sys.c src/utf8.c src/linkq.c src/gameprof.c src/game_sys.c src/backup.c src/alerts.c src/rest_sys.c src/dynmod.c src/a2dp/night.c src/a2dp/devclass.c src/a2dp/paired.c src/takeover.c \
 	src/main.c
 
