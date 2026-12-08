@@ -2277,6 +2277,9 @@ typedef struct {
     long l_last_drops;
     int l_stable_s;         /* calm seconds since the last change */
     int l_backoff_s;        /* calm seconds needed before the next probe */
+    int l_ceiling;          /* learned highest rate worth trying */
+    int l_ceiling_s;        /* seconds at the current ceiling */
+    int l_grace_s;          /* ignore drops still queued from the old rate */
     btlink *link;
     hb_rate rate;
     int fsz, samples_per, per_pkt, mtu;
@@ -2933,6 +2936,9 @@ stream_setup:
         pk.l_last_drops = btlink_tx_dropped(link);
         pk.l_stable_s = 0;
         pk.l_backoff_s = 10;
+        pk.l_ceiling = pk.lq_max;
+        pk.l_ceiling_s = 0;
+        pk.l_grace_s = 0;
     }
     hb_linkq_init(&lq);
     hb_lat_backoff_init(&bo);
@@ -3432,17 +3438,30 @@ stream_setup:
                 int oldq = q;
 
                 pk.l_last_drops = drops;
-                if (bad) {
+                if (pk.l_grace_s > 0) {
+                    /* Drops still draining from the rate we just left must
+                     * not push the new rate down again. */
+                    pk.l_grace_s--;
+                    pk.l_stable_s = 0;
+                } else if (bad) {
                     /* React immediately: one step down, two on a burst.
-                     * Then wait longer before probing higher again. */
+                     * Lower the learned ceiling so we do not keep probing a
+                     * rate this link has already failed. */
                     int step = newdrops >= 8 ? 2 : 1;
                     q -= step;
                     if (q < pk.lq_min) q = pk.lq_min;
+                    if (pk.l_ceiling > q) pk.l_ceiling = q;
+                    pk.l_grace_s = 2;
                     pk.l_stable_s = 0;
+                    pk.l_ceiling_s = 0;
                     pk.l_backoff_s *= 2;
                     if (pk.l_backoff_s > 60) pk.l_backoff_s = 60;
                 } else if (backlog < cap / 2) {
-                    if (++pk.l_stable_s >= pk.l_backoff_s && q < pk.lq_max) {
+                    if (++pk.l_ceiling_s >= 120 && pk.l_ceiling < pk.lq_max) {
+                        pk.l_ceiling++;      /* try one rung higher, slowly */
+                        pk.l_ceiling_s = 0;
+                    }
+                    if (++pk.l_stable_s >= pk.l_backoff_s && q < pk.l_ceiling) {
                         q++;                 /* probe the next step up */
                         pk.l_stable_s = 0;
                         pk.l_backoff_s /= 2;
