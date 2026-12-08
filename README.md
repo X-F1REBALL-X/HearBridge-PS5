@@ -39,7 +39,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 ## Install
 
-1. Download **HearBridge-1.6.0.elf** from the [latest release](https://github.com/johnneerdael/HearBridge-PS5/releases/latest).
+1. Download **HearBridge-1.6.1.elf** from the [latest release](https://github.com/johnneerdael/HearBridge-PS5/releases/latest).
 2. Send it to your ELF loader on port 9021.
 3. Open **http://&lt;console-ip&gt;:6767** or the **HearBridge** tile, then pair your headphones in **Settings**.
 
@@ -100,17 +100,18 @@ placed under `/data/hearbridge/firmware/`. Only RTL8761BU has been tested on har
 
 ## Codecs
 
-SBC always works. If the headset offers **LHDC v5**, it appears in
-**Settings -> Connection -> Codec**; pick it there, per headset. Auto stays on
-plain SBC, so nothing changes for headsets that do not offer LHDC.
+SBC always works. Auto uses the best codec the headset offers, in this
+order: **LHDC v5 / LDAC / aptX HD**, then **aptX / aptX LL**, then **SBC**.
+Every codec can also be picked by hand in **Settings -> Connection -> Codec**,
+per headset. Headsets that offer no vendor codec stay on SBC.
 
 The encoder is the Apache-2.0 LHDC v5 implementation Google published in
 Android 17 (AOSP `system/audio/codecs/lhdcv5`), built from the portable C
 port vendored in `src/third_party/lhdcv5`. There is no closed-source blob and
 the console build adds no new runtime imports. It uses 48 kHz stereo, 16 or
-24-bit PCM, 5 ms frames and adaptive bitrate up to what the headset allows
-(typically 400-1000 kbps). Lossless, low-latency (10 ms) and other optional
-LHDC features are not used.
+24-bit PCM, 5 ms frames and adaptive bitrate. Auto starts LHDC at 256 kbps, backs off immediately when the link
+congests, and probes back up so it settles at a stable rate for the current link.
+Lossless, low-latency (10 ms) and other optional LHDC features are not used.
 
 SBC HQ and SBC-XQ remain SBC-only choices. The codec picker greys out
 anything the connected headset does not advertise.

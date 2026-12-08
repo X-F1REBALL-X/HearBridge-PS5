@@ -114,10 +114,12 @@ int lhdc_parse_cie(const uint8_t *cie, int len, lhdc_config *out, const char **w
     out->quality_min = qmin;
     out->quality_max = qmax;
     out->quality = qmax;
-    /* Start at 900 kbps when the sink allows more: the first packets then
-     * leave headroom for the link to settle before ABR climbs to 1 Mbps. */
-    if (out->quality > LHDC_Q_HIGH && qmin <= LHDC_Q_HIGH)
-        out->quality = LHDC_Q_HIGH;
+    /* Start low (256 kbps) and let ABR probe upward. A USB Bluetooth
+     * adapter saturates near 100 media packets/s; at 400-500 kbps LHDC
+     * needs two 5 ms frames per 679-byte MTU, i.e. ~100 packets/s, and
+     * drops at connect. 256 kbps packs four frames (50 packets/s). */
+    if (out->quality > LHDC_Q_LOW3 && qmin <= LHDC_Q_LOW3)
+        out->quality = LHDC_Q_LOW3;
     return 1;
 }
 

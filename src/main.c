@@ -2275,7 +2275,8 @@ typedef struct {
     lhdc_enc *henc;      /* LHDC encoder (enc/lenc/aenc are NULL then) */
     int lq, lq_min, lq_max; /* LHDC quality index ladder */
     long l_last_drops;
-    int l_stable_s;
+    int l_stable_s;         /* calm seconds since the last change */
+    int l_backoff_s;        /* calm seconds needed before the next probe */
     btlink *link;
     hb_rate rate;
     int fsz, samples_per, per_pkt, mtu;
@@ -2930,6 +2931,8 @@ stream_setup:
         pk.lq_min = lhdc_enc_quality_min(henc);
         pk.lq_max = lhdc_enc_quality_max(henc);
         pk.l_last_drops = btlink_tx_dropped(link);
+        pk.l_stable_s = 0;
+        pk.l_backoff_s = 10;
     }
     hb_linkq_init(&lq);
     hb_lat_backoff_init(&bo);
@@ -3300,7 +3303,10 @@ stream_setup:
              * answer pages for minutes after we drop them). Auto is plain
              * SBC, so SBC <-> Auto with the same live codec is a no-op
              * (no toast / no stream restart). */
-            int resolved = cs_want == HB_CODEC_AUTO ? HB_CODEC_SBC : cs_want;
+            int resolved = cs_want;
+            if (cs_want == HB_CODEC_AUTO)
+                resolved = (av.codec.avail & (1 << HB_CODEC_LHDC))
+                               ? HB_CODEC_LHDC : HB_CODEC_SBC;
             want_codec = cs_want;
             if (av.codec.codec == resolved) {
                 log_line("stream: codec %s already live, skip switch", hb_codec_key(cs_want));
@@ -3421,23 +3427,37 @@ stream_setup:
                 int backlog = btlink_tx_backlog(link);
                 int cap = btlink_media_cap(link);
                 int q = pk.lq;
-                int newdrops = drops > pk.l_last_drops;
+                int newdrops = drops > pk.l_last_drops ? (int)(drops - pk.l_last_drops) : 0;
+                int bad = newdrops > 0 || backlog >= cap;
+                int oldq = q;
+
                 pk.l_last_drops = drops;
-                if (newdrops || backlog > cap) {
-                    if (q > pk.lq_min) q--;
+                if (bad) {
+                    /* React immediately: one step down, two on a burst.
+                     * Then wait longer before probing higher again. */
+                    int step = newdrops >= 8 ? 2 : 1;
+                    q -= step;
+                    if (q < pk.lq_min) q = pk.lq_min;
                     pk.l_stable_s = 0;
-                } else if (backlog < cap / 3) {
-                    if (++pk.l_stable_s >= 3 && q < pk.lq_max) {
-                        q++;
+                    pk.l_backoff_s *= 2;
+                    if (pk.l_backoff_s > 60) pk.l_backoff_s = 60;
+                } else if (backlog < cap / 2) {
+                    if (++pk.l_stable_s >= pk.l_backoff_s && q < pk.lq_max) {
+                        q++;                 /* probe the next step up */
                         pk.l_stable_s = 0;
+                        pk.l_backoff_s /= 2;
+                        if (pk.l_backoff_s < 10) pk.l_backoff_s = 10;
                     }
                 } else {
                     pk.l_stable_s = 0;
                 }
-                if (q != pk.lq && lhdc_enc_set_quality(pk.henc, q)) {
-                    log_line("media: LHDC %d -> %d kbps (backlog %d/%d, dropped %ld)",
-                             lhdc_quality_kbps(pk.lq), lhdc_enc_kbps(pk.henc),
-                             backlog, cap, drops);
+
+                if (q != oldq && lhdc_enc_set_quality(pk.henc, q)) {
+                    log_line("media: LHDC %d -> %d kbps (%s, backlog %d/%d, "
+                             "dropped +%d, next probe in %d s)",
+                             lhdc_quality_kbps(oldq), lhdc_enc_kbps(pk.henc),
+                             bad ? "backoff" : "probe", backlog, cap,
+                             newdrops, pk.l_backoff_s);
                     pk.lq = q;
                     packer_size(&pk);
                 }

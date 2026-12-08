@@ -51,7 +51,7 @@ static void caps_tests(void)
     CHECK(lhdc_parse_cie(SINK_CAPS, LHDC_CIE_LEN, &c, &why), "caps: LHDC v5 parsed");
     CHECK(c.sample_rate == 48000 && c.bits == 16, "caps: 48 kHz / 16-bit chosen");
     CHECK(c.max_kbps == 900 && c.min_kbps == 160, "caps: bitrate 160-900");
-    CHECK(c.quality == LHDC_Q_HIGH, "caps: start at 900 kbps");
+    CHECK(c.quality == LHDC_Q_LOW3, "caps: start at 256 kbps");
     CHECK(c.quality_min == LHDC_Q_LOW1 && c.quality_max == LHDC_Q_HIGH,
           "caps: quality ladder 160-900");
     CHECK(c.ll, "caps: low-latency advertised");
@@ -146,6 +146,7 @@ static void encoder_test(void)
     int f, packets = 0, frames = 0, bytes = 0;
 
     CHECK(lhdc_parse_cie(SINK_CAPS, LHDC_CIE_LEN, &c, NULL), "enc: config");
+    c.quality = LHDC_Q_HIGH;             /* keep the q7 golden vector */
     e = lhdc_enc_open(&c, 646);
     CHECK(e != NULL, "enc: open 48 kHz / 900 kbps / 646-byte payload");
     if (!e) return;

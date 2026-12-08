@@ -63,6 +63,15 @@ typedef struct {
     unsigned char label;
     int int_seid;           /* our INT SEID (source) */
     avdtp_sink_info sink;
+    avdtp_sink_info lhdc_sep;  /* the SEP that advertised LHDC, if another one was chosen */
+    int have_lhdc_sep;
+    avdtp_sink_info sbc_sep;   /* the SBC SEP, kept for the fallback from LHDC */
+    int have_sbc_sep;
+    avdtp_sink_info ldac_sep;
+    int have_ldac_sep;
+    avdtp_sink_info aptx_sep;
+    int have_aptx_sep;
+    int avail_mask;            /* every codec any SEP advertised */
     int configured;
     int streaming;
     /* negotiated SBC config (4 bytes) */
