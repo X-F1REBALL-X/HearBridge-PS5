@@ -6,7 +6,13 @@
 
 #define HB_PREFS_DIR "/data/hearbridge/prefs"
 
-enum { HB_CODEC_AUTO = 0, HB_CODEC_SBC = 1, HB_CODEC_SBC_HQ = 2, HB_CODEC_SBC_XQ = 3, HB_CODEC_N };
+enum {
+    HB_CODEC_AUTO = 0, HB_CODEC_SBC = 1, HB_CODEC_SBC_HQ = 2,
+    HB_CODEC_SBC_XQ = 3, HB_CODEC_LDAC = 4,
+    HB_CODEC_APTX = 5, HB_CODEC_APTX_HD = 6, HB_CODEC_APTX_LL = 7,
+    HB_CODEC_LHDC = 8,
+    HB_CODEC_N
+};
 
 #define HB_EQ_BANDS   5
 #define HB_EQ_MAX_DB 12
@@ -17,6 +23,7 @@ enum { HB_CODEC_AUTO = 0, HB_CODEC_SBC = 1, HB_CODEC_SBC_HQ = 2, HB_CODEC_SBC_XQ
 
 typedef struct {
     int codec;               /* HB_CODEC_* (what the user picked) */
+    int ldac_q;              /* LDAC preset: 0 HQ, 1 SQ, 2 MQ (default SQ) */
     int auto_no_xq;          /* auto: SBC-XQ did not hold on this link, use SBC */
     int latency_ms;          /* media queue target */
     int eq_on;
@@ -34,6 +41,7 @@ typedef struct {
 /* Start values for a headset the user has not set: software gain in the
  * middle of the slider, headset volume 50 %. */
 #define HB_PREFS_GAIN_DEFAULT 250
+#define HB_LDAC_Q_DEFAULT 0   /* HQ (990 kbps); ABR falls back when needed */
 
 void hb_prefs_default(hb_prefs *p);
 /* Adaptive latency on? Files from before it: on unless the user moved the

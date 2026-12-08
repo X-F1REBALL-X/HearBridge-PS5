@@ -24,6 +24,7 @@ typedef struct {
     int paused;            /* user pressed Disconnect: stay idle */
     int latency_ms;        /* media queue target, 60..1000 ms (per headset) */
     int codec_pref;        /* HB_CODEC_* picked on the page (per headset) */
+    int ldac_q;            /* LDAC preset: 0 HQ, 1 SQ, 2 MQ (per headset) */
     int prefs_dirty;       /* per-headset settings changed: save them */
     int codec_avail;       /* bit per HB_CODEC_* the current sink takes (0 = unknown) */
     int eq_on;             /* equalizer (per headset) */
@@ -59,7 +60,7 @@ typedef struct {
     int peak_milli;        /* capture peak x1000 (last second) */
     int out_peak_milli;    /* after gain/limiter */
     char codec[24];        /* e.g. "SBC" / "SBC-XQ" (empty = none) */
-    int sample_rate, bitpool, backlog;
+    int sample_rate, bitpool, kbps, backlog;
     int per_packet;        /* SBC frames per media packet */
     int bitpool_lo, bitpool_hi; /* adaptive range */
     long dropped;          /* media packets dropped (radio too slow) */

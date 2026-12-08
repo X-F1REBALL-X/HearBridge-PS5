@@ -27,6 +27,9 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 - One file for every PS5 (Marvell/NXP or MediaTek Bluetooth).
 - **USB Bluetooth adapters:** Realtek RTL8761BU (bundled firmware) and CSR8510, plus the console chip.
+- **LDAC** on headsets that support it (990 / 660 / 330 kbps, adaptive bitrate).
+- **aptX, aptX HD and aptX LL** on headsets that advertise them (384 / 576 kbps, constant bitrate).
+- **LHDC v5** on headphones that offer it (opt-in), with adaptive bitrate; SBC and SBC HQ/XQ as before.
 - **Adapter picker** in Settings with instant switching; one pairing shared across adapters.
 - Headset connect and disconnect auto mode.
 - Interface layout updates for TV use.
@@ -36,7 +39,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 ## Install
 
-1. Download **HearBridge-1.4.4.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
+1. Download **HearBridge-1.6.2.elf** from the [latest release](https://github.com/johnneerdael/HearBridge-PS5/releases/latest).
 2. Send it to your ELF loader on port 9021.
 3. Open **http://&lt;console-ip&gt;:6767** or the **HearBridge** tile, then pair your headphones in **Settings**.
 
@@ -48,7 +51,7 @@ The PS5 only fills its USB audio path while a USB headset is selected. A small E
 
 Board tested: **ESP32-S3 DevKitC-1** (N16R8).
 
-1. Download **ESP32-S3-PS5-Audio-Sink.bin** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
+1. Download **ESP32-S3-PS5-Audio-Sink.bin** from the [latest release](https://github.com/johnneerdael/HearBridge-PS5/releases/latest).
 2. Flash it to the ESP32-S3 UART port at offset `0x0` (esptool, or [esptool-js](https://espressif.github.io/esptool-js/) in a browser).
 3. Plug the board's USB-OTG port into the PS5, select **USB Headphones (PS5 Audio Sink)** as the output, and in HearBridge set capture to USB audio.
 
@@ -95,6 +98,24 @@ Other Realtek USB parts the loader knows still need their blobs from
 [`linux-firmware` `rtl_bt`](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 placed under `/data/hearbridge/firmware/`. Only RTL8761BU has been tested on hardware.
 
+## Codecs
+
+SBC always works. Auto uses the best codec the headset offers, in this
+order: **LHDC v5 / LDAC / aptX HD**, then **aptX / aptX LL**, then **SBC**.
+Every codec can also be picked by hand in **Settings -> Connection -> Codec**,
+per headset. Headsets that offer no vendor codec stay on SBC.
+
+The encoder is the Apache-2.0 LHDC v5 implementation Google published in
+Android 17 (AOSP `system/audio/codecs/lhdcv5`), built from the portable C
+port vendored in `src/third_party/lhdcv5`. There is no closed-source blob and
+the console build adds no new runtime imports. It uses 48 kHz stereo, 16 or
+24-bit PCM, 5 ms frames and adaptive bitrate. Auto starts LHDC at 256 kbps, backs off immediately when the link
+congests, and probes back up so it settles at a stable rate for the current link.
+Lossless, low-latency (10 ms) and other optional LHDC features are not used.
+
+SBC HQ and SBC-XQ remain SBC-only choices. The codec picker greys out
+anything the connected headset does not advertise.
+
 ## Debug
 
 An empty file `/data/hearbridge/hci_debug` turns on the HCI trace at `/api/hcilog` and raw HCI commands at `/api/hci`. They answer the console itself only (127.0.0.1 or the console's own address, so the PS5 browser works either way). Write `lan` in the file to reach them from another machine on your network too.
@@ -121,6 +142,14 @@ Bundled RTL8761BU firmware blobs are from the
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 `rtl_bt` tree (Realtek Semiconductor Corporation). See
 [assets/firmware/LICENCE.rtlwifi_firmware.txt](assets/firmware/LICENCE.rtlwifi_firmware.txt).
+
+LDAC encoding uses [AOSP libldac](https://android.googlesource.com/platform/external/libldac)
+(Sony Corporation, Apache-2.0). See `src/third_party/libldac/LICENSE` and
+`NOTICE`.
+
+aptX and aptX HD encoding use [libfreeaptx](https://github.com/regularhunter/libfreeaptx)
+(LGPL-2.1+, derived from FFmpeg's aptX encoder). aptX LL shares the classic
+aptX 4-byte block path. See `src/third_party/libfreeaptx/COPYING`.
 
 ## License
 

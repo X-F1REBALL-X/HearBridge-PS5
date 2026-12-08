@@ -15,12 +15,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
+      - name: Configure apt retries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential ffmpeg python3 python3-numpy
+          sudo tee /etc/apt/apt.conf.d/99-hearbridge-retries >/dev/null <<'EOF'
+          Acquire::Retries "5";
+          Acquire::http::Timeout "30";
+          Acquire::https::Timeout "30";
+          EOF
+      - name: Cache apt package archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: apt-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            apt-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}-
+      - name: Install dependencies
+        env:
+          APT_ARCHIVES: ${{ runner.temp }}/apt-archives
+        run: |
+          sudo mkdir -p "$APT_ARCHIVES"
+          sudo chown "$USER" "$APT_ARCHIVES"
+          touch "$APT_ARCHIVES/.keep"
+          sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" update
+          sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" install -y --no-install-recommends build-essential ffmpeg python3 python3-numpy
       - name: make test
         run: make test
+      - name: Make apt cache readable
+        if: always()
+        run: sudo chown -R "$USER" "$RUNNER_TEMP/apt-archives"
 
   ps5-build:
     name: Console build (ps5-payload-sdk)
@@ -31,10 +53,29 @@ jobs:
       SDK_VERSION: v0.43
     steps:
       - uses: actions/checkout@v4
-      - name: Install toolchain
+      - name: Configure apt retries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-18 lld-18 llvm-18 unzip
+          sudo tee /etc/apt/apt.conf.d/99-hearbridge-retries >/dev/null <<'EOF'
+          Acquire::Retries "5";
+          Acquire::http::Timeout "30";
+          Acquire::https::Timeout "30";
+          EOF
+      - name: Cache apt package archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: apt-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            apt-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml') }}-
+      - name: Install toolchain
+        env:
+          APT_ARCHIVES: ${{ runner.temp }}/apt-archives
+        run: |
+          sudo mkdir -p "$APT_ARCHIVES"
+          sudo chown "$USER" "$APT_ARCHIVES"
+          touch "$APT_ARCHIVES/.keep"
+          sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" update
+          sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" install -y --no-install-recommends clang-18 lld-18 llvm-18 unzip
       - name: Download ps5-payload-sdk
         run: |
           curl -fsSL -o "$RUNNER_TEMP/ps5-payload-sdk.zip" \
@@ -51,3 +92,6 @@ jobs:
           name: HearBridge-elf
           path: dist/
           if-no-files-found: error
+      - name: Make apt cache readable
+        if: always()
+        run: sudo chown -R "$USER" "$RUNNER_TEMP/apt-archives"
