@@ -60,6 +60,7 @@ typedef struct {
     int out_peak_milli;    /* after gain/limiter */
     char codec[24];        /* e.g. "SBC" / "SBC-XQ" (empty = none) */
     int sample_rate, bitpool, backlog;
+    int bitrate_kbps;      /* LHDC target bitrate (0 for SBC) */
     int per_packet;        /* SBC frames per media packet */
     int bitpool_lo, bitpool_hi; /* adaptive range */
     long dropped;          /* media packets dropped (radio too slow) */

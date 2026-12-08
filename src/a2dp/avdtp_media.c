@@ -3,8 +3,68 @@
 #include "avdtp.h"
 #include "hsprefs.h"
 
+#ifdef HB_AVDTP_MEDIA_TEST
+#define MEDIA_LOG(...) ((void)0)
+#else
+#include "log.h"
+#define MEDIA_LOG(...) log_line(__VA_ARGS__)
+#endif
+
 #include <stdio.h>
 #include <string.h>
+
+/* Media Codec service category (0x07): Audio + SBC (0x00) or a vendor
+ * codec (0xFF). LHDC v5 is the vendor codec whose 13-byte information
+ * element starts with its own LOSC (13). Pure (no link I/O). */
+int avdtp_parse_codec_caps(const unsigned char *caps, int len, avdtp_sink_info *sink)
+{
+    int i = 0, found = 0;
+    sink->delay_report = 0;
+    while (i + 1 < len) {
+        unsigned char cat = caps[i];
+        unsigned char clen = caps[i + 1];
+        if (i + 2 + clen > len) break;
+        if (cat == 0x07 && clen >= 2) {
+            unsigned char mt = caps[i + 2];
+            unsigned char ct = caps[i + 3];
+            unsigned char media = (unsigned char)((mt >> 4) & 0x0F);
+            if (clen == LHDC_CIE_LOSC_VAL && caps[i + 1] == LHDC_CIE_LOSC_VAL)
+                MEDIA_LOG("avdtp: MediaCodec LHDC v5 element, len=%u", clen);
+            else
+                MEDIA_LOG("avdtp: MediaCodec media=%u codec=%#04x len=%u",
+                         media, ct, clen);
+            /* LHDC first: its element starts with LOSC 13 and its own
+             * media/codec type, so the SBC test below would also match its
+             * first two bytes (audio = 0, and the media octet is 0). */
+            if (clen == LHDC_CIE_LOSC_VAL && caps[i + 1] == LHDC_CIE_LOSC_VAL &&
+                (caps[i + 2] >> 4) == 0 && caps[i + 3] == 0xFF) {
+                lhdc_config lc;
+                const char *why = NULL;
+                if (lhdc_parse_cie(caps + i + 1, clen + 1, &lc, &why)) {
+                    memcpy(sink->lhdc_caps, caps + i + 1, LHDC_CIE_LEN);
+                    sink->have_lhdc = 1;
+                    found = 1;
+                    MEDIA_LOG("avdtp: LHDC v5 %d Hz, %d-bit, %d-%d kbps%s",
+                             lc.sample_rate, lc.bits, lc.min_kbps, lc.max_kbps,
+                             lc.ll ? ", low latency" : "");
+                } else {
+                    MEDIA_LOG("avdtp: LHDC capability ignored: %s", why ? why : "?");
+                }
+            } else if (media == 0 && ct == 0 && clen >= 6) { /* Audio + SBC */
+                memcpy(sink->sbc_caps, caps + i + 4, 4);
+                sink->have_sbc = 1;
+                sink->bitpool_min = caps[i + 6];
+                sink->bitpool_max = caps[i + 7];
+                found = 1;
+            }
+        } else if (cat == 0x08) {   /* Delay Reporting (AVDTP 1.3) */
+            sink->delay_report = 1;
+        }
+        i += 2 + clen;
+    }
+    return found;
+}
+
 
 int avdtp_sbc_pick_mode(unsigned char caps0, int *joint, const char **why)
 {
@@ -102,8 +162,16 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
                       unsigned char *pkt, int pkt_max)
 {
     int nf = n_sbc_frames > 0 ? n_sbc_frames : 1;
-    if (!s || len <= 0 || 13 + len > pkt_max) return 0;
-    if (nf > 15) nf = 15;              /* 4-bit NUM field, non-fragmented */
+    int hdr = 13;                    /* RTP 12 + SBC media header 1 */
+    int lhdc = s && s->codec.codec == HB_CODEC_LHDC;
+
+    if (lhdc) hdr = 14;              /* RTP 12 + LHDC LE16 frame count */
+    if (!s || len <= 0 || hdr + len > pkt_max) return 0;
+    if (lhdc) {
+        if (nf > 65535) nf = 65535;  /* 16-bit frame count, no fragmentation */
+    } else if (nf > 15) {
+        nf = 15;                     /* SBC NUM field is 4 bits */
+    }
     /* RTP (RFC 3550): V=2 P=0 X=0 CC=0 | M=0 PT=96 | seq | ts | SSRC */
     pkt[0] = 0x80;
     pkt[1] = 0x60;
@@ -117,12 +185,20 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
     pkt[9] = (unsigned char)(s->rtp_ssrc >> 16);
     pkt[10] = (unsigned char)(s->rtp_ssrc >> 8);
     pkt[11] = (unsigned char)s->rtp_ssrc;
-    /* A2DP SBC media payload header: F=S=L=RFA=0, NUM = frame count */
-    pkt[12] = (unsigned char)(nf & 0x0F);
-    memcpy(pkt + 13, sbc_frames, (size_t)len);
+    if (lhdc) {
+        /* AOSP: layer_specific = (buf_seq << 8) | (frames << 2); the LHDC
+         * header builder copies it little endian -> [frames << 2][seq]. */
+        if (nf > LHDC_HDR_FRAMES_MAX) return 0;
+        pkt[12] = (unsigned char)((nf << 2) & 0xFF);
+        pkt[13] = (unsigned char)(s->lhdc_seq++);
+    } else {
+        /* A2DP SBC media payload header: F=S=L=RFA=0, NUM = frame count */
+        pkt[12] = (unsigned char)(nf & 0x0F);
+    }
+    memcpy(pkt + hdr, sbc_frames, (size_t)len);
     s->rtp_seq++;
     s->rtp_ts += (uint32_t)(samples_in_packet > 0 ? samples_in_packet : 128);
-    return 13 + len;
+    return hdr + len;
 }
 
 /* Dump format: "HBMD1\n" magic, 4-byte SBC IE (as configured), then per

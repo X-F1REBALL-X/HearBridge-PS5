@@ -2262,6 +2262,10 @@ static int codec_switch_in_place(avdtp_session *av, btlink *link, int want, int 
 typedef struct {
     avdtp_session *av;
     sbc_encoder *enc;
+    lhdc_enc *lenc;      /* non-NULL = LHDC v5 stream */
+    int lq, lq_min, lq_max; /* LHDC quality index ladder */
+    long l_last_drops;
+    int l_stable_s;
     btlink *link;
     hb_rate rate;
     int fsz, samples_per, per_pkt, mtu;
@@ -2292,6 +2296,20 @@ static int packer_fit(const packer *p)
 
 static void packer_size(packer *p)
 {
+    if (p->lenc) {
+        /* LHDC packets are assembled by the encoder itself; this is only
+         * the average encoded frame size and packet duration estimate. */
+        int block = lhdc_enc_block(p->lenc);
+        p->samples_per = block > 0 ? block : 240;
+        p->fsz = (lhdc_enc_kbps(p->lenc) * 5 + 7) / 8;
+        if (p->fsz <= 0) p->fsz = 563;
+        p->per_pkt = (p->mtu - LHDC_PACKET_OVERHEAD) / p->fsz;
+        if (p->per_pkt < 1) p->per_pkt = 1;
+        if (p->link && p->rate_hz > 0)
+            btlink_set_media_pace(p->link,
+                                  (long)p->per_pkt * p->samples_per * 1000L / p->rate_hz);
+        return;
+    }
     p->fsz = (int)sbc_encoder_frame_bytes(p->enc);
     if (p->fsz <= 0) p->fsz = 29;
     p->per_pkt = packer_fit(p);
@@ -2303,6 +2321,7 @@ static void packer_size(packer *p)
 static void packer_flush(packer *p)
 {
     int bp;
+    if (!p->enc) return;
     if (p->nframes <= 0) return;
     if (avdtp_send_media(p->av, p->buf, p->nbytes, p->samples_per * p->nframes,
                          p->nframes)) {
@@ -2344,6 +2363,7 @@ static void tune_link(packer *p, long now)
     double need_pps, cred_pps;
     hb_tune_in in;
 
+    if (p->lenc) return;              /* LHDC: ABR lives beside the encoder */
     btlink_tx_counters(p->link, &sent, &cred, &limit);
     if (!l_t || sent < l_sent) {                  /* new link */
         l_sent = sent; l_cred = cred; l_drop = drops; l_t = now;
@@ -2400,10 +2420,53 @@ static void tune_link(packer *p, long now)
     l_sent = sent; l_cred = cred; l_drop = drops; l_t = now;
 }
 
+/* One complete LHDC media payload from the encoder: send it and update the
+ * pacing clock from its real frame count (the encoder decides how many
+ * 5 ms frames fit in this MTU). */
+static int packer_send_lhdc(packer *p, const unsigned char *data, int len, int nframes)
+{
+    if (!avdtp_send_media(p->av, data, len, p->samples_per * nframes, nframes)) {
+        p->fails++;
+        return 0;
+    }
+    p->pkts++;
+    p->frames += nframes;
+    p->last_ok_ms = now_ms();
+    p->fails = 0;
+    p->wd_rebinds = 0;
+    p->bl_sum += btlink_tx_backlog(p->link);
+    p->bl_n++;
+    if (p->link && p->rate_hz > 0)
+        btlink_set_media_pace(p->link,
+                              (long)nframes * p->samples_per * 1000L / p->rate_hz);
+    return 1;
+}
+
+/* Feed PCM to the LHDC encoder; it buffers to 5 ms frames and returns a
+ * whole media payload when one is ready. */
+static int packer_feed_lhdc(packer *p, const int16_t *pcm, int frames)
+{
+    int off = 0;
+    while (off < frames) {
+        int consumed = 0, len = 0, nf = 0;
+        int r = lhdc_enc_feed(p->lenc, pcm + off * 2, frames - off, &consumed,
+                              p->buf, (int)sizeof p->buf, &len, &nf);
+        if (r < 0) {
+            log_line("media: LHDC encode error");
+            return 0;
+        }
+        off += consumed;
+        if (r > 0) (void)packer_send_lhdc(p, p->buf, len, nf);
+        if (consumed == 0) break;
+    }
+    return 1;
+}
+
 /* Encode pcm[frames] and send full packets. Returns 0 on encode error. */
 static int packer_feed(packer *p, const int16_t *pcm, int frames)
 {
     int off = 0;
+    if (p->lenc) return packer_feed_lhdc(p, pcm, frames);
     while (off < frames) {
         int chunk = frames - off, got;
         if (chunk > p->samples_per) chunk = p->samples_per;
@@ -2446,6 +2509,8 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     sbc_config scfg;
     packer pk;
     unsigned av_psm = 0, mtu;
+
+    memset(&pk, 0, sizeof pk);   /* done: closes pk.lenc if a setup step fails */
     int16_t pcm[PCM_CAP_FRAMES * 2];
     int rc = RUN_FAIL, r = 0;
     long t_start, t_stat, samples = 0, reads_ok = 0, reads_empty = 0;
@@ -2629,18 +2694,6 @@ stream_setup:
         write_status("error unsupported-format %s", ini->name[0] ? ini->name : "-");
         goto done;
     }
-    scfg.bitpool = av.bitpool;
-    scfg.blocks = 16;
-    scfg.subbands = 8;
-    scfg.allocation = 0;
-    scfg.joint_stereo = av.sink.joint_stereo;
-    memcpy(scfg.a2dp_ie, av.sbc_cfg, 4);
-    scfg.have_a2dp_ie = 1;
-    enc = sbc_encoder_open(&scfg);
-    if (!enc) {
-        log_line("stream: SBC encoder open failed");
-        goto done;
-    }
 
     if (!cap) cap = avcap2_session_open();
     if (!cap) {
@@ -2651,11 +2704,8 @@ stream_setup:
     memset(&pk, 0, sizeof pk);
     hb_tune_init(&pk.tune);
     pk.av = &av;
-    pk.enc = enc;
     pk.link = link;
     pk.last_ok_ms = now_ms();
-    pk.samples_per = sbc_encoder_frame_samples(enc);
-    if (pk.samples_per <= 0) pk.samples_per = 128;
     mtu = btlink_chan_peer_mtu(link, av.media_scid);
     if (!mtu) mtu = 672;
     pk.mtu = (int)mtu;
@@ -2666,6 +2716,38 @@ stream_setup:
         pk.mtu = btlink_acl_payload_max(link);
     }
     pk.rate_hz = scfg.sample_rate;
+
+    if (av.codec.codec == HB_CODEC_LHDC) {
+        /* The encoder sizes its own packets; leave room for RTP and the
+         * 2-byte LHDC frame count. */
+        pk.lenc = lhdc_enc_open(&av.codec.lhdc, pk.mtu - LHDC_PACKET_OVERHEAD);
+        if (!pk.lenc) {
+            log_line("stream: LHDC encoder open failed (media MTU %d)", pk.mtu);
+            goto done;
+        }
+        pk.samples_per = lhdc_enc_block(pk.lenc);
+        pk.lq = lhdc_enc_quality(pk.lenc);
+        pk.lq_min = lhdc_enc_quality_min(pk.lenc);
+        pk.lq_max = lhdc_enc_quality_max(pk.lenc);
+        pk.l_last_drops = btlink_tx_dropped(link);
+    } else {
+        scfg.bitpool = av.bitpool;
+        scfg.blocks = 16;
+        scfg.subbands = 8;
+        scfg.allocation = 0;
+        scfg.joint_stereo = av.sink.joint_stereo;
+        memcpy(scfg.a2dp_ie, av.sbc_cfg, 4);
+        scfg.have_a2dp_ie = 1;
+        enc = sbc_encoder_open(&scfg);
+        if (!enc) {
+            log_line("stream: SBC encoder open failed");
+            goto done;
+        }
+        pk.enc = enc;
+        pk.samples_per = sbc_encoder_frame_samples(enc);
+        if (pk.samples_per <= 0) pk.samples_per = 128;
+    }
+
     hb_linkq_init(&lq);
     hb_lat_backoff_init(&bo);
     hb_lat_auto_init(&la, g_prefs_have ? g_prefs.lat_learned : 0);
@@ -2687,14 +2769,20 @@ stream_setup:
         log_line("stream: latency target %d ms, media queue %d packets (~%d ms)",
                  pk.queue_ms, btlink_media_cap(link), btlink_media_cap(link) * pkt_ms);
     }
-    hb_rate_init(&pk.rate, av.bitpool_lo ? av.bitpool_lo : av.bitpool,
-                 av.bitpool_hi ? av.bitpool_hi : av.bitpool, sbc_encoder_bitpool(enc), now_ms());
-    /* SBC HQ may climb above 53 (to the sink's maximum); SBC-XQ (dual
-     * channel) stops at its own ceiling. */
-    hb_rate_set_ceiling(&pk.rate, av.bitpool_hi ? av.bitpool_hi : av.bitpool, av.codec.ceil);
-    log_line("stream: media MTU %u, SBC frame %d bytes, %d frames/packet, bitpool %d "
-             "(adapts %d-%d)", mtu, pk.fsz, pk.per_pkt, sbc_encoder_bitpool(enc),
-             pk.rate.lo, pk.rate.hi);
+    if (pk.lenc) {
+        log_line("stream: media MTU %u, LHDC %d-bit, %d kbps (adapts %d-%d), %d samples/frame",
+                 mtu, av.codec.lhdc.bits, lhdc_enc_kbps(pk.lenc), pk.lq_min, pk.lq_max,
+                 pk.samples_per);
+    } else {
+        hb_rate_init(&pk.rate, av.bitpool_lo ? av.bitpool_lo : av.bitpool,
+                     av.bitpool_hi ? av.bitpool_hi : av.bitpool, sbc_encoder_bitpool(enc), now_ms());
+        /* SBC HQ may climb above 53 (to the sink's maximum); SBC-XQ (dual
+         * channel) stops at its own ceiling. */
+        hb_rate_set_ceiling(&pk.rate, av.bitpool_hi ? av.bitpool_hi : av.bitpool, av.codec.ceil);
+        log_line("stream: media MTU %u, SBC frame %d bytes, %d frames/packet, bitpool %d "
+                 "(adapts %d-%d)", mtu, pk.fsz, pk.per_pkt, sbc_encoder_bitpool(enc),
+                 pk.rate.lo, pk.rate.hi);
+    }
 
     /* Debug only: create /data/hearbridge/media_dump to write the first
      * media payloads to media_dump.bin (checked with tests/decode_dump). */
@@ -2730,7 +2818,8 @@ stream_setup:
     muted = g_ctl.muted;
     tone = g_ctl.tone || tone_file;
     g_ctl.sample_rate = scfg.sample_rate;
-    g_ctl.bitpool = av.bitpool;
+    g_ctl.bitpool = pk.lenc ? 0 : av.bitpool;
+    g_ctl.bitrate_kbps = pk.lenc ? lhdc_enc_kbps(pk.lenc) : 0;
     snprintf(g_ctl.codec, sizeof g_ctl.codec, "%s", av.codec.name ? av.codec.name : "SBC");
     g_ctl.codec_avail = av.codec.avail;
     CTL_UNLOCK(&g_ctl);
@@ -3000,8 +3089,14 @@ stream_setup:
                 ok = codec_switch_in_place(&av, link, cs_want, cs_no_xq);
                 cs_want = -1;
                 if (ok) {
-                    sbc_encoder_close(enc);
-                    enc = NULL;
+                    if (enc) {
+                        sbc_encoder_close(enc);
+                        enc = NULL;
+                    }
+                    if (pk.lenc) {
+                        lhdc_enc_close(pk.lenc);
+                        pk.lenc = NULL;
+                    }
                     switched = 1;
                     goto stream_setup;
                 }
@@ -3099,12 +3194,42 @@ stream_setup:
                 hb_latency_estimate(&lat, pkt_ms, q10, (int)btlink_acl_gap_avg(link), sx);
                 pk.bl_sum = pk.bl_n = 0;
             }
+            if (pk.lenc) {
+                /* LHDC ABR: drop a step when packets are dropped or the
+                 * queue is full; climb after three calm seconds. */
+                long drops = btlink_tx_dropped(link);
+                int backlog = btlink_tx_backlog(link);
+                int cap = btlink_media_cap(link);
+                int q = pk.lq;
+                int newdrops = drops > pk.l_last_drops;
+                pk.l_last_drops = drops;
+                if (newdrops || backlog > cap) {
+                    if (q > pk.lq_min) q--;
+                    pk.l_stable_s = 0;
+                } else if (backlog < cap / 3) {
+                    if (++pk.l_stable_s >= 3 && q < pk.lq_max) {
+                        q++;
+                        pk.l_stable_s = 0;
+                    }
+                } else {
+                    pk.l_stable_s = 0;
+                }
+                if (q != pk.lq && lhdc_enc_set_quality(pk.lenc, q)) {
+                    log_line("media: LHDC %d -> %d kbps (backlog %d/%d, dropped %ld)",
+                             lhdc_quality_kbps(pk.lq), lhdc_enc_kbps(pk.lenc),
+                             backlog, cap, drops);
+                    pk.lq = q;
+                    packer_size(&pk);
+                }
+            }
             log_line("stream: pkts=%ld sbc=%ld reads ok=%ld empty=%ld peak=%.4f "
-                     "out=%.3f gain=%.2f hs=%d backlog=%d bitpool=%d frames/pkt=%d (mtu %d, frame %d B) dropped=%ld",
+                     "out=%.3f gain=%.2f hs=%d backlog=%d %s=%d frames/pkt=%d (mtu %d, frame %d B) dropped=%ld",
                      pk.pkts, pk.frames,
                      reads_ok, reads_empty, (double)peak_seen, out_peak / 1000.0,
                      gain_milli / 1000.0, hs_vol, btlink_tx_backlog(link),
-                     sbc_encoder_bitpool(enc), pk.per_pkt, pk.mtu, pk.fsz, btlink_tx_dropped(link));
+                     pk.lenc ? "kbps" : "bitpool",
+                     pk.lenc ? lhdc_enc_kbps(pk.lenc) : sbc_encoder_bitpool(enc),
+                     pk.per_pkt, pk.mtu, pk.fsz, btlink_tx_dropped(link));
             CTL_LOCK(&g_ctl);
             g_ctl.pkts = pk.pkts;
             g_ctl.frames = pk.frames;
@@ -3112,11 +3237,12 @@ stream_setup:
             g_ctl.peak_milli = (int)(peak_seen * 1000.f);
             g_ctl.out_peak_milli = out_peak;
             g_ctl.backlog = btlink_tx_backlog(link);
-            g_ctl.bitpool = sbc_encoder_bitpool(enc);
+            g_ctl.bitpool = pk.lenc ? 0 : sbc_encoder_bitpool(enc);
+            g_ctl.bitrate_kbps = pk.lenc ? lhdc_enc_kbps(pk.lenc) : 0;
             g_ctl.per_packet = pk.per_pkt;
             g_ctl.dropped = btlink_tx_dropped(link);
-            g_ctl.bitpool_lo = pk.rate.lo;
-            g_ctl.bitpool_hi = pk.rate.hi;
+            g_ctl.bitpool_lo = pk.lenc ? 0 : pk.rate.lo;
+            g_ctl.bitpool_hi = pk.lenc ? 0 : pk.rate.hi;
             g_ctl.uptime_s = (now - t_start) / 1000;
             g_ctl.lat_total = lat.total_ms;
             g_ctl.lat_capture = lat.capture_ms;
@@ -3265,7 +3391,9 @@ stream_setup:
                         packer_size(&pk);
                         fl_stage = 1;
                         log_line("stream: %d drops/min for 10 s at RSSI %d - fresh queue (%d dropped) and packet tuner, "
-                                 "%d frames/packet, bitpool %d", dpm, rssi, gone, pk.per_pkt, sbc_encoder_bitpool(enc));
+                                 "%d frames/packet, %s %d", dpm, rssi, gone, pk.per_pkt,
+                                 pk.lenc ? "kbps" : "bitpool",
+                                 pk.lenc ? lhdc_enc_kbps(pk.lenc) : sbc_encoder_bitpool(enc));
                         ctl_event_locked(&g_ctl, "Audio keeps dropping, resetting the audio queue");
                     } else if (fl_s >= 30 && fl_stage == 1) {
                         fl_stage = 2;
@@ -3321,7 +3449,7 @@ stream_setup:
             }
             bg_tick(ini);
             tune_link(&pk, now);
-            if (hb_rate_settled(&pk.rate, now)) {
+            if (!pk.lenc && hb_rate_settled(&pk.rate, now)) {
                 int bp = sbc_encoder_bitpool(enc);
                 if (bp > 0 && (bp != g_prefs.held_bp || av.codec.codec != g_prefs.held_codec)) {
                     if (++settle_s >= 15) {
@@ -3408,6 +3536,7 @@ stream_setup:
 done:
     if (cap) avcap2_session_close(cap);
     if (enc) sbc_encoder_close(enc);
+    if (pk.lenc) lhdc_enc_close(pk.lenc);
     if (av.link) avdtp_teardown(&av);
     if (link) {
         btlink_disconnect(link);

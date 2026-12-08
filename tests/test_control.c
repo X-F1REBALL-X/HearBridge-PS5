@@ -260,8 +260,15 @@ int main(int argc, char **argv)
     c.codec_avail = (1 << 1) | (1 << 2) | (1 << 3);   /* Xbox headset: 3f ff, bitpool 2-60 */
     post(&c, "/api/codec?mode=3");
     CHECK(c.codec_pref == 3 && c.prefs_dirty && strstr(out, "\"codec_pref\":3"), "codec: SBC-XQ picked + saved per headset");
+    c.codec_avail = (1 << 1) | (1 << 4);       /* SBC + LHDC headset */
+    post(&c, "/api/codec?mode=4");
+    CHECK(c.codec_pref == 4 && c.prefs_dirty && strstr(out, "\"codec_pref\":4"),
+          "codec: LHDC picked + saved per headset");
+    post(&c, "/api/codec?mode=2");
+    CHECK(!strncmp(out, "HTTP/1.1 409", 12) && c.codec_pref == 4,
+          "codec: LHDC headset without SBC HQ -> 409, LHDC kept");
     post(&c, "/api/codec?mode=7");
-    CHECK(!strncmp(out, "HTTP/1.1 400", 12) && c.codec_pref == 3, "codec: unknown mode -> 400");
+    CHECK(!strncmp(out, "HTTP/1.1 400", 12) && c.codec_pref == 4, "codec: unknown mode -> 400");
     c.prefs_dirty = 0;
     post(&c, "/api/eq?on=1&b0=6&b4=-40");
     CHECK(c.eq_on && c.eq_db[0] == 6 && c.eq_db[4] == -12 && c.prefs_dirty && c.eq_seq &&

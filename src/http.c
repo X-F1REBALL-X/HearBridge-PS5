@@ -19,6 +19,7 @@
 #include "version.h"
 #include "gameprof.h"
 #include "blocklist.h"
+#include "hsprefs.h"
 #ifndef HB_HTTP_HOST_TEST
 #include "hcidbg.h"
 #include "acl_track.h"
@@ -243,7 +244,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         "\"headset_volume\":%d,\"avrcp\":{\"connected\":%d,\"absolute_volume\":%d,"
         "\"notifications\":%d,\"sink_volume\":%d},\"pkts\":%ld,\"frames\":%ld,\"empty_reads\":%ld,"
         "\"peak\":%.3f,\"out_peak\":%.3f,\"sample_rate\":%d,\"bitpool\":%d,"
-        "\"backlog\":%d,\"bitpool_min\":%d,\"bitpool_max\":%d,\"per_packet\":%d,"
+        "\"bitrate_kbps\":%d,\"backlog\":%d,\"bitpool_min\":%d,\"bitpool_max\":%d,\"per_packet\":%d,"
         "\"dropped\":%ld,\"uptime_s\":%ld,\"stream_s\":%ld,\"stable\":%d,\"queue_ms\":%d,\"latency\":{\"target_ms\":%d,\"estimate_ms\":%d,\"capture_ms\":%d,\"packet_ms\":%d,\"queue_ms\":%d,\"radio_ms\":%d,\"sink_ms\":%d,\"sink_reported\":%d},\"codec\":\"%s\",\"codec_pref\":%d,\"codec_avail\":%d,"
         "\"eq\":{\"on\":%d,\"db\":[%d,%d,%d,%d,%d]},\"xq_low\":%d,"
         "\"chip\":{\"vid\":\"%s\",\"pid\":\"%s\",\"vendor\":\"%s\",\"family\":\"%s\",\"mediatek\":%d,\"profile\":\"%s\"},"
@@ -256,7 +257,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         c->version, c->token, !strcmp(c->state, "streaming"), det, why, st, dev, url, c->gain_pct, c->muted, c->tone, c->paused,
         c->hs_volume, c->avrcp & 1, (c->avrcp >> 1) & 1, (c->avrcp >> 2) & 1, (c->avrcp >> 3) & 1,
         c->pkts, c->frames, c->empty_reads, c->peak_milli / 1000.0,
-        c->out_peak_milli / 1000.0, c->sample_rate, c->bitpool, c->backlog,
+        c->out_peak_milli / 1000.0, c->sample_rate, c->bitpool, c->bitrate_kbps, c->backlog,
         c->bitpool_lo, c->bitpool_hi, c->per_packet, c->dropped, ctl_uptime_s(c), c->uptime_s,
         c->latency_ms >= 500, c->latency_auto && c->lat_auto_ms > 0 ? c->lat_auto_ms : c->latency_ms,
         /* target in effect: Auto's own level while it runs, else the slider */
@@ -876,10 +877,10 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
             c->prefs_dirty = 1;
         }
     } else if (!strcmp(path, "/api/codec")) {
-        /* mode=0 auto, 1 SBC, 2 SBC HQ, 3 SBC-XQ (hsprefs.h); the stream
-         * loop switches the headset to it. HQ / XQ only when the connected
-         * headset's capabilities allow them (codec_avail). */
-        if (!query_int(q, "mode", &v) || v < 0 || v > 3) goto bad;
+        /* mode=0 auto, 1 SBC, 2 SBC HQ, 3 SBC-XQ, 4 LHDC (hsprefs.h); the
+         * stream loop switches the headset to it. Non-SBC choices only when
+         * the connected headset's capabilities allow them (codec_avail). */
+        if (!query_int(q, "mode", &v) || v < 0 || v >= HB_CODEC_N) goto bad;
         if (v >= 2 && !(c->codec_avail & (1 << v))) {
             CTL_UNLOCK(c);
             return respond(out, max, 409, "application/json",

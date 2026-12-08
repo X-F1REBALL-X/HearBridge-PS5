@@ -132,6 +132,7 @@ void ctl_clear_link(hb_ctl *c, int drop_device)
     c->codec_avail = 0;
     c->xq_low = 0;
     c->sample_rate = c->bitpool = c->backlog = 0;
+    c->bitrate_kbps = 0;
     c->per_packet = c->bitpool_lo = c->bitpool_hi = 0;
 }
 

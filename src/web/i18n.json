@@ -122,7 +122,7 @@
       "codec": "Codec",
       "codecAuto": "Auto",
       "autoPicked": "Auto picked %s",
-      "codecHint": "Auto is plain SBC. SBC HQ and SBC-XQ only if you pick them, and only when this headset supports them.",
+      "codecHint": "Auto is plain SBC. SBC HQ, SBC-XQ and LHDC only if you pick them, and only when this headset supports them.",
       "codecNo": "Not supported by this headset",
       "equalizer": "Equalizer",
       "eqHint": "Saved for this headset.",

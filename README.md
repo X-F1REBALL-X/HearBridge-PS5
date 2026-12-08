@@ -27,6 +27,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 - One file for every PS5 (Marvell/NXP or MediaTek Bluetooth).
 - **USB Bluetooth adapters:** Realtek RTL8761BU (bundled firmware) and CSR8510, plus the console chip.
+- **LHDC v5** on headphones that offer it (opt-in), with adaptive bitrate; SBC and SBC HQ/XQ as before.
 - **Adapter picker** in Settings with instant switching; one pairing shared across adapters.
 - Headset connect and disconnect auto mode.
 - Interface layout updates for TV use.
@@ -94,6 +95,23 @@ Some Realtek sticks start in ROM mode and need a patch before they can scan. Hea
 Other Realtek USB parts the loader knows still need their blobs from
 [`linux-firmware` `rtl_bt`](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 placed under `/data/hearbridge/firmware/`. Only RTL8761BU has been tested on hardware.
+
+## Codecs
+
+SBC always works. If the headset offers **LHDC v5**, it appears in
+**Settings -> Connection -> Codec**; pick it there, per headset. Auto stays on
+plain SBC, so nothing changes for headsets that do not offer LHDC.
+
+The encoder is the Apache-2.0 LHDC v5 implementation Google published in
+Android 17 (AOSP `system/audio/codecs/lhdcv5`), built from the portable C
+port vendored in `src/third_party/lhdcv5`. There is no closed-source blob and
+the console build adds no new runtime imports. It uses 48 kHz stereo, 16 or
+24-bit PCM, 5 ms frames and adaptive bitrate up to what the headset allows
+(typically 400-1000 kbps). Lossless, low-latency (10 ms) and other optional
+LHDC features are not used.
+
+SBC HQ and SBC-XQ remain SBC-only choices. The codec picker greys out
+anything the connected headset does not advertise.
 
 ## Debug
 
