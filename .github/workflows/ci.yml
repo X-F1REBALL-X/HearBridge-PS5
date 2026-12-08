@@ -35,6 +35,7 @@ jobs:
         run: |
           sudo mkdir -p "$APT_ARCHIVES"
           sudo chown "$USER" "$APT_ARCHIVES"
+          touch "$APT_ARCHIVES/.keep"
           sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" update
           sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" install -y --no-install-recommends build-essential ffmpeg python3 python3-numpy
       - name: make test
@@ -69,6 +70,7 @@ jobs:
         run: |
           sudo mkdir -p "$APT_ARCHIVES"
           sudo chown "$USER" "$APT_ARCHIVES"
+          touch "$APT_ARCHIVES/.keep"
           sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" update
           sudo apt-get -o Dir::Cache::archives="$APT_ARCHIVES/" install -y --no-install-recommends clang-18 lld-18 llvm-18 unzip
       - name: Download ps5-payload-sdk
