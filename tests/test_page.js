@@ -157,6 +157,8 @@ check(el('cd0').className === 'act' && el('cd2').disabled && el('cd2').className
 check(/\.seg button\[disabled\],\.seg button\.no\{color:var\(--mute\)/.test(html) && !/\.seg button\[disabled\],\.seg button\.no\{display:none\}/.test(html),
   'page: unsupported codecs stay visible and grey, not hidden');
 check(/Not supported by this headset: SBC HQ/.test(el('codecno').innerHTML), 'page: says which codecs this headset does not support');
+check(!!el('cd4') && el('cd4').disabled && el('cd4').className === 'no' && !/LHDC/.test(el('codecno').innerHTML),
+  'page: LHDC is offered but stays quiet when the headset does not list it');
 calls.length = 0; el('cd2').onclick.call(el('cd2'));
 check(calls.length === 0, 'page: an unsupported codec cannot be picked');
 calls.length = 0; el('cd3').onclick.call(el('cd3'));

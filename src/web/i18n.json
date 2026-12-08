@@ -122,7 +122,7 @@
       "codec": "Codec",
       "codecAuto": "Auto",
       "autoPicked": "Auto picked %s",
-      "codecHint": "Auto is plain SBC. SBC HQ, SBC-XQ, LDAC and the aptX family only if you pick them, and only when this headset supports them.",
+      "codecHint": "Auto is plain SBC. SBC HQ, SBC-XQ, LDAC, the aptX family and LHDC only if you pick them, and only when this headset supports them.",
       "ldacHint": "LDAC quality: HQ 990, SQ 660, MQ 330 kbps. Bitrate adapts to the link; a noisy link needs more buffer.",
       "codecNo": "Not supported by this headset",
       "equalizer": "Equalizer",

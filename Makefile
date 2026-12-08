@@ -15,7 +15,7 @@ VERSION := $(shell sed -n 's/^\#define HEARBRIDGE_VERSION "\(.*\)"/\1/p' src/ver
 
 BUILD := build
 
-.PHONY: all ps5 send clean test test-sbc test-dump test-ldac test-ldac-enc test-aptx test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log rtl-fw
+.PHONY: all ps5 send clean test test-lhdc test-sbc test-dump test-ldac test-ldac-enc test-aptx test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log rtl-fw
 
 all: ps5
 
@@ -39,10 +39,26 @@ test-sbc:
 	ffmpeg -v error -y -f sbc -i $(BUILD)/host/t.sbc -f s16le -ac 2 $(BUILD)/host/dec.s16
 	python3 tests/sbc_snr.py $(BUILD)/host/ref.s16 $(BUILD)/host/dec.s16
 
+# LHDC v5: capability bytes + encoder bitstream (hash from the AOSP Rust
+# reference) + the 2-byte LHDC media header.
+LHDC_SRCS := $(wildcard src/third_party/lhdcv5/src/*.c)
+test-lhdc:
+	@mkdir -p $(BUILD)/host
+	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
+		-DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
+		-Isrc -Isrc/bt -Isrc/a2dp -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src \
+		tests/test_lhdc.c src/a2dp/lhdc.c src/a2dp/avdtp_media.c src/a2dp/ldac.c src/a2dp/aptx.c $(LHDC_SRCS) -lm \
+		-o $(BUILD)/host/test_lhdc
+	$(BUILD)/host/test_lhdc
+
 # Media path: console SBC config + RTP builder -> media_dump.bin -> checker.
 test-dump:
 	@mkdir -p $(BUILD)/host
-	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc -Isrc/a2dp -Isrc/bt tests/test_media_dump.c src/a2dp/avdtp_media.c src/a2dp/sbc_enc.c -lm -o $(BUILD)/host/test_media_dump
+	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
+		-DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
+		-Isrc -Isrc/a2dp -Isrc/bt -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src \
+		tests/test_media_dump.c src/a2dp/avdtp_media.c src/a2dp/sbc_enc.c src/a2dp/lhdc.c src/a2dp/ldac.c src/a2dp/aptx.c \
+		$(LHDC_SRCS) -lm -o $(BUILD)/host/test_media_dump
 	$(BUILD)/host/test_media_dump $(BUILD)/host/media_dump.bin 200
 	python3 tests/decode_dump $(BUILD)/host/media_dump.bin $(BUILD)/host/media_dump.wav --expect-hz 1000
 	$(BUILD)/host/test_media_dump $(BUILD)/host/media_dump_xq.bin 200 xq
@@ -51,7 +67,11 @@ test-dump:
 # LDAC wire format: capability element, negotiation, ladder, media framing.
 test-ldac:
 	@mkdir -p $(BUILD)/host
-	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc -Isrc/a2dp -Isrc/bt tests/test_ldac.c src/a2dp/ldac.c src/a2dp/avdtp_media.c -o $(BUILD)/host/test_ldac
+	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
+	  -DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
+	  -Isrc -Isrc/a2dp -Isrc/bt -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src \
+	  tests/test_ldac.c src/a2dp/ldac.c src/a2dp/aptx.c src/a2dp/avdtp_media.c src/a2dp/lhdc.c $(LHDC_SRCS) \
+	  -lm -o $(BUILD)/host/test_ldac
 	$(BUILD)/host/test_ldac
 
 # LDAC encoder: libldac adapter, bitrates, frame packing and steps.
@@ -68,10 +88,12 @@ test-ldac-enc:
 # packet framing and the 4/6-byte block geometry.
 test-aptx:
 	@mkdir -p $(BUILD)/host
-	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc -Isrc/a2dp -Isrc/bt \
-	  -Isrc/third_party/libfreeaptx \
-	  tests/test_aptx.c src/a2dp/aptx.c src/a2dp/aptx_enc.c \
-	  src/a2dp/avdtp_media.c src/third_party/libfreeaptx/freeaptx.c \
+	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
+	  -DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
+	  -Isrc -Isrc/a2dp -Isrc/bt -Isrc/third_party/libfreeaptx \
+	  -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src \
+	  tests/test_aptx.c src/a2dp/aptx.c src/a2dp/aptx_enc.c src/a2dp/ldac.c \
+	  src/a2dp/avdtp_media.c src/a2dp/lhdc.c $(LHDC_SRCS) src/third_party/libfreeaptx/freeaptx.c \
 	  -lm -o $(BUILD)/host/test_aptx
 	$(BUILD)/host/test_aptx
 
@@ -128,7 +150,7 @@ rtl-fw:
 
 # Every host test runs, even after one fails; the failures are listed at the
 # end and make test fails if there was any.
-TESTS := test-sbc test-dump test-ldac test-ldac-enc test-aptx test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
+TESTS := test-lhdc test-sbc test-dump test-ldac test-ldac-enc test-aptx test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
 
 test:
 	@failed=""; for t in $(TESTS); do $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; done; \

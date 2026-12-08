@@ -5,6 +5,7 @@
 
 #include "aptx.h"
 #include "btlink.h"
+#include "lhdc.h"
 
 #include <stdint.h>
 
@@ -21,19 +22,23 @@
 #define HB_XQ_LOW_BP  30   /* auto drops XQ when it cannot get above this */
 #define HB_HQ_MAX_BP  64
 typedef struct {
-    uint8_t cfg[4];         /* SBC codec IE to configure */
+    uint8_t cfg[16];        /* LHDC codec IE to configure (14 bytes) */
+    int cfg_len;
     uint8_t ldac_cfg[2];    /* LDAC frequency + channel bits */
     uint8_t aptx_cfg[11];   /* aptX family vendor config (1/5/11 bytes) */
     int aptx_cfg_len;
     int codec;              /* HB_CODEC_* */
     int start_bp, ceil;     /* first bitpool, highest the controller may use */
     int avail;              /* bit per codec id the sink can take */
-    const char *name;       /* "SBC", "SBC HQ", "SBC-XQ", "LDAC", "aptX..." */
+    const char *name;       /* "SBC", "SBC HQ", "SBC-XQ", "LDAC", "aptX...", "LHDC" */
+    lhdc_config lhdc;       /* LHDC: chosen configuration */
 } avdtp_codec_pick;
 typedef struct {
     int seid;               /* sink SEID (ACP) */
     uint8_t sbc_caps[4];    /* raw SBC codec info element */
     int have_sbc;
+    uint8_t lhdc_caps[LHDC_CIE_LEN]; /* raw LHDC codec information element */
+    int have_lhdc;
     int bitpool_min, bitpool_max;
     int have_ldac;          /* sink advertises Sony LDAC */
     uint8_t ldac_freq;      /* LDAC sampling-frequency mask */
@@ -44,6 +49,11 @@ typedef struct {
     int joint_stereo;       /* prefer joint stereo when offered */
     int delay_report;       /* sink lists the Delay Reporting capability */
 } avdtp_sink_info;
+
+/* Parse the Media Codec capabilities of one SEP. Recognises SBC and LHDC
+ * v5, and the Delay Reporting capability. Returns 1 when either codec was
+ * found. Pure. */
+int avdtp_parse_codec_caps(const uint8_t *caps, int len, avdtp_sink_info *sink);
 
 typedef struct {
     btlink *link;
@@ -60,9 +70,13 @@ typedef struct {
     uint8_t ldac_cfg[2];    /* negotiated LDAC frequency + channel bits */
     uint8_t aptx_cfg[11];   /* negotiated aptX family vendor config */
     int aptx_cfg_len;
+    /* negotiated LHDC config (14 bytes, full IE) */
+    uint8_t lhdc_cfg[LHDC_CIE_LEN];
+    int lhdc_cfg_len;
     int bitpool;            /* starting bitpool */
     int bitpool_lo, bitpool_hi; /* configured range (equal = fixed) */
     uint16_t rtp_seq;
+    uint8_t lhdc_seq;       /* LHDC media-header sequence (AOSP buf_seq) */
     uint32_t rtp_ts;
     uint32_t rtp_ssrc;
     int in_cmd;             /* our command is waiting for its response */
@@ -74,6 +88,8 @@ typedef struct {
     int remote_cfg;           /* the headset configured our SEP itself (SET_CONFIGURATION) */
     int remote_seid;          /* its SEID from that SET_CONFIGURATION */
     uint8_t remote_sbc[4];    /* the SBC configuration it chose */
+    uint8_t remote_lhdc[LHDC_CIE_LEN]; /* the LHDC configuration it chose */
+    int remote_lhdc_len;
     int remote_open;          /* the headset sent OPEN */
     int unsupported_format;   /* the sink cannot take 48 kHz stereo SBC */
     int want_codec, no_xq;    /* request (HB_CODEC_*), see avdtp_sbc_pick() */
@@ -106,9 +122,9 @@ int avdtp_sbc_pick(const uint8_t caps[4], int want, int no_xq, avdtp_codec_pick 
  * Open → media channel → Start. Returns 1 on success. */
 int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_codec, int no_xq);
 
-/* Send one media packet. SBC/LDAC use RTP + A2DP media hdr (frame count);
+/* Send one media packet. SBC/LDAC/LHDC use RTP + their A2DP media header;
  * aptX HD uses RTP + frames; aptX and aptX LL send raw frames. n_frames
- * must match len (1..15 for SBC/LDAC). */
+ * must match len (1..15 for SBC/LDAC, 1..63 for LHDC). */
 int avdtp_send_media(avdtp_session *s, const unsigned char *sbc_frames, int len,
                      int samples_in_packet, int n_sbc_frames);
 

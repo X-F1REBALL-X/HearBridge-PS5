@@ -20,6 +20,7 @@
 #include "version.h"
 #include "gameprof.h"
 #include "blocklist.h"
+#include "hsprefs.h"
 #ifndef HB_HTTP_HOST_TEST
 #include "hcidbg.h"
 #include "acl_track.h"
@@ -878,8 +879,8 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         }
     } else if (!strcmp(path, "/api/codec")) {
         /* HB_CODEC_* from hsprefs.h; the stream loop switches the headset
-         * to it. Vendor codecs (LDAC, aptX family) only when the connected
-         * headset's capabilities allow them (codec_avail). */
+         * to it. Vendor codecs (LDAC, aptX family, LHDC) only when the
+         * connected headset's capabilities allow them (codec_avail). */
         if (!query_int(q, "mode", &v) || v < 0 || v >= HB_CODEC_N) goto bad;
         if (v >= 2 && !(c->codec_avail & (1 << v))) {
             CTL_UNLOCK(c);
