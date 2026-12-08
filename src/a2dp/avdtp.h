@@ -3,6 +3,7 @@
 #ifndef HEARBRIDGE_AVDTP_H
 #define HEARBRIDGE_AVDTP_H
 
+#include "aptx.h"
 #include "btlink.h"
 
 #include <stdint.h>
@@ -21,16 +22,23 @@
 #define HB_HQ_MAX_BP  64
 typedef struct {
     uint8_t cfg[4];         /* SBC codec IE to configure */
-    int codec;              /* HB_CODEC_SBC / _SBC_HQ / _SBC_XQ */
+    uint8_t ldac_cfg[2];    /* LDAC frequency + channel bits */
+    uint8_t aptx_cfg[11];   /* aptX family vendor config (1/5/11 bytes) */
+    int aptx_cfg_len;
+    int codec;              /* HB_CODEC_* */
     int start_bp, ceil;     /* first bitpool, highest the controller may use */
     int avail;              /* bit per codec id the sink can take */
-    const char *name;       /* "SBC", "SBC HQ", "SBC-XQ" */
+    const char *name;       /* "SBC", "SBC HQ", "SBC-XQ", "LDAC", "aptX..." */
 } avdtp_codec_pick;
 typedef struct {
     int seid;               /* sink SEID (ACP) */
     uint8_t sbc_caps[4];    /* raw SBC codec info element */
     int have_sbc;
     int bitpool_min, bitpool_max;
+    int have_ldac;          /* sink advertises Sony LDAC */
+    uint8_t ldac_freq;      /* LDAC sampling-frequency mask */
+    uint8_t ldac_chan;      /* LDAC channel-mode mask */
+    hb_aptx_caps aptx;      /* aptX / aptX HD / aptX LL capabilities */
     int sample_rate;        /* preferred Hz after negotiation, 0 if none */
     int channels;           /* 1 or 2 */
     int joint_stereo;       /* prefer joint stereo when offered */
@@ -49,6 +57,9 @@ typedef struct {
     int streaming;
     /* negotiated SBC config (4 bytes) */
     uint8_t sbc_cfg[4];
+    uint8_t ldac_cfg[2];    /* negotiated LDAC frequency + channel bits */
+    uint8_t aptx_cfg[11];   /* negotiated aptX family vendor config */
+    int aptx_cfg_len;
     int bitpool;            /* starting bitpool */
     int bitpool_lo, bitpool_hi; /* configured range (equal = fixed) */
     uint16_t rtp_seq;
@@ -81,10 +92,11 @@ typedef struct {
  * when the sink cannot take that. Pure (avdtp_media.c, host tested). */
 int avdtp_sbc_pick_mode(unsigned char caps0, int *joint, const char **why);
 
-/* want = HB_CODEC_AUTO (always plain SBC) or a codec id (falls back to
- * SBC when the sink cannot take it). caps = the sink's SBC capability IE
- * (bitpool min/max in octets 2-3). Returns 0 (and *why) when the sink takes
- * no 48 kHz two-channel SBC. Pure. */
+/* want = HB_CODEC_AUTO (always plain SBC), a vendor codec (LDAC or the
+ * aptX family), or an SBC flavour. Falls back to SBC when the sink cannot
+ * take it. caps = the sink's SBC capability IE (bitpool min/max in octets
+ * 2-3). Returns 0 (and *why) when the sink takes no 48 kHz two-channel
+ * SBC. Pure. */
 /* held_codec/held_bp: what actually held last time (0 = none). Used only
  * when it is the same codec we are starting. Auto does not start on XQ. */
 int avdtp_sbc_pick(const uint8_t caps[4], int want, int no_xq, avdtp_codec_pick *out,
@@ -94,8 +106,9 @@ int avdtp_sbc_pick(const uint8_t caps[4], int want, int no_xq, avdtp_codec_pick 
  * Open → media channel → Start. Returns 1 on success. */
 int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_codec, int no_xq);
 
-/* Send one media packet: RTP + A2DP media hdr (frame count) + SBC frames.
- * n_sbc_frames must match len/frame_bytes and be 1..15 (non-fragmented). */
+/* Send one media packet. SBC/LDAC use RTP + A2DP media hdr (frame count);
+ * aptX HD uses RTP + frames; aptX and aptX LL send raw frames. n_frames
+ * must match len (1..15 for SBC/LDAC). */
 int avdtp_send_media(avdtp_session *s, const unsigned char *sbc_frames, int len,
                      int samples_in_packet, int n_sbc_frames);
 
@@ -111,7 +124,7 @@ int avdtp_rebind(avdtp_session *s);
  * falls back, see hb_cswitch). */
 int avdtp_switch_codec(avdtp_session *s, int want_codec, int no_xq);
 
-/* Build RTP + media header + SBC into pkt; advances seq/ts. Returns bytes. */
+/* Build RTP + media header + payload into pkt; advances seq/ts. Returns bytes. */
 int  avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len,
                        int samples_in_packet, int n_sbc_frames,
                        unsigned char *pkt, int pkt_max);

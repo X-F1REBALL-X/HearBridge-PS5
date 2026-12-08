@@ -1,5 +1,6 @@
 #include "avdtp.h"
 #include "hsprefs.h"
+#include "ldac.h"
 #include "log.h"
 #include "util.h"
 
@@ -88,9 +89,16 @@ static void avdtp_answer_remote(avdtp_session *s, unsigned scid,
         if (!s->configured) goto bad_state;
         r[0] = AV_HDR(rlabel, AV_PKT_SINGLE, AV_MSG_ACCEPT);
         r[n++] = 0x01; r[n++] = 0x00;
-        r[n++] = 0x07; r[n++] = 0x06;
-        r[n++] = 0x00; r[n++] = 0x00;
-        memcpy(r + n, s->sbc_cfg, 4); n += 4;
+        if (s->codec.codec == HB_CODEC_LDAC) {
+            n += hb_ldac_build_ie(r + n, s->ldac_cfg);
+        } else if (hb_aptx_is_codec(s->codec.codec)) {
+            n += hb_aptx_build_ie(r + n, s->codec.codec, s->aptx_cfg,
+                                  s->aptx_cfg_len);
+        } else {
+            r[n++] = 0x07; r[n++] = 0x06;
+            r[n++] = 0x00; r[n++] = 0x00;
+            memcpy(r + n, s->sbc_cfg, 4); n += 4;
+        }
         break;
     case AV_START:     /* sink-initiated start / resume after its suspend */
     case AV_SUSPEND:
@@ -325,10 +333,12 @@ static void log_hex_prefix(const char *tag, const unsigned char *p, int n, int m
     log_line("%s (%d): %s%s", tag, n, line, truncated ? "…" : "");
 }
 
-/* Media Codec service category (0x07): look for Audio + SBC (0x00). */
+/* Media Codec service category (0x07): look for Audio + SBC (0x00) and
+ * the Sony LDAC vendor element. */
 static int parse_sbc_caps(const unsigned char *caps, int len, avdtp_sink_info *sink)
 {
     int i = 0, found = 0;
+    hb_ldac_caps lc;
     sink->delay_report = 0;
     while (i + 1 < len) {
         unsigned char cat = caps[i];
@@ -352,7 +362,42 @@ static int parse_sbc_caps(const unsigned char *caps, int len, avdtp_sink_info *s
         }
         i += 2 + clen;
     }
+    if (hb_ldac_parse_caps(caps, len, &lc)) {
+        sink->have_ldac = 1;
+        sink->ldac_freq = lc.freq_mask;
+        sink->ldac_chan = lc.chan_mask;
+        log_line("avdtp: LDAC frequencies %#04x channels %#04x", lc.freq_mask,
+                 lc.chan_mask);
+    }
+    if (hb_aptx_parse_caps(caps, len, &sink->aptx))
+        log_line("avdtp: aptX%s%s%s (classic %#04x, HD %#04x, LL %#04x)",
+                 sink->aptx.have_classic ? " classic" : "",
+                 sink->aptx.have_hd ? ", HD" : "",
+                 sink->aptx.have_ll ? ", LL" : "",
+                 sink->aptx.have_classic ? sink->aptx.classic[0] : 0,
+                 sink->aptx.have_hd ? sink->aptx.hd[0] : 0,
+                 sink->aptx.have_ll ? sink->aptx.ll[0] : 0);
     return found;
+}
+
+/* Does this sink advertise the codec the user asked for? AUTO only looks
+ * for SBC; vendor codecs are opt-in. */
+static int sink_has_wanted(const avdtp_sink_info *sink, int want)
+{
+    if (want == HB_CODEC_LDAC) return sink->have_ldac;
+    if (hb_aptx_is_codec(want)) {
+        if (want == HB_CODEC_APTX) return sink->aptx.have_classic;
+        if (want == HB_CODEC_APTX_HD) return sink->aptx.have_hd;
+        return sink->aptx.have_ll;
+    }
+    return sink->have_sbc;
+}
+
+static const char *wanted_name(int want)
+{
+    if (want == HB_CODEC_LDAC) return "LDAC";
+    if (hb_aptx_is_codec(want)) return hb_aptx_name(want);
+    return "SBC";
 }
 
 /* AVDTP Discover SEP (2 octets), Spec:
@@ -384,30 +429,136 @@ static int get_caps_for_seid(avdtp_session *s, int seid,
     return msg;
 }
 
-static int pick_sbc_config(avdtp_session *s, int want)
+static int pick_codec_config(avdtp_session *s, int want)
 {
-    const char *why = NULL;
-    uint8_t caps[4];
+    const char *sbc_why = NULL, *why = NULL;
+    uint8_t caps[4], lcfg[2], acfg[11];
+    int sbc_ok, alen = 0, acodec;
+    hb_ldac_caps lc;
+
     memcpy(caps, s->sink.sbc_caps, 4);
     caps[2] = (uint8_t)s->sink.bitpool_min;
     caps[3] = (uint8_t)s->sink.bitpool_max;
-    if (!avdtp_sbc_pick(caps, want, s->no_xq, &s->codec, &why, s->held_codec, s->held_bp)) {
-        log_line("sbc: NOT SUPPORTED: %s (capabilities %02x)", why ? why : "?", caps[0]);
+    sbc_ok = avdtp_sbc_pick(caps,
+                            (want == HB_CODEC_LDAC || hb_aptx_is_codec(want))
+                                ? HB_CODEC_SBC : want,
+                            s->no_xq, &s->codec, &sbc_why, s->held_codec,
+                            s->held_bp);
+    if (sbc_ok) {
+        memcpy(s->sbc_cfg, s->codec.cfg, 4);
+        s->bitpool = s->codec.start_bp;
+        s->sink.sample_rate = 48000;
+        s->sink.channels = 2;
+        s->sink.joint_stereo = (s->sbc_cfg[0] & 0x01) != 0;
+    }
+
+    if (s->sink.have_ldac) {
+        memset(&lc, 0, sizeof lc);
+        lc.present = 1;
+        lc.freq_mask = s->sink.ldac_freq;
+        lc.chan_mask = s->sink.ldac_chan;
+        if (hb_ldac_pick(&lc, lcfg, &why)) {
+            s->codec.avail |= 1 << HB_CODEC_LDAC;
+            if (want == HB_CODEC_LDAC) {
+                s->codec.codec = HB_CODEC_LDAC;
+                s->codec.name = "LDAC";
+                s->codec.ceil = 0;
+                memcpy(s->ldac_cfg, lcfg, 2);
+                s->sink.sample_rate = 48000;
+                s->sink.channels = 2;
+                log_line("codec: LDAC 48 kHz stereo selected "
+                         "(sink freq %#04x chan %#04x)", lc.freq_mask,
+                         lc.chan_mask);
+                return 1;
+            }
+        } else {
+            log_line("ldac: NOT SUPPORTED: %s (freq %#04x chan %#04x)",
+                     why ? why : "?", lc.freq_mask, lc.chan_mask);
+            if (want == HB_CODEC_LDAC)
+                log_line("ldac: falling back to SBC");
+        }
+    } else if (want == HB_CODEC_LDAC) {
+        log_line("ldac: the headset did not advertise LDAC — falling back to SBC");
+    }
+
+    /* Mark every aptX variant this sink can take at 48 kHz stereo, and
+     * select the one the page asked for. */
+    for (acodec = HB_CODEC_APTX; acodec <= HB_CODEC_APTX_LL; acodec++) {
+        if (hb_aptx_pick(&s->sink.aptx, acodec, acfg, &alen, &why)) {
+            s->codec.avail |= 1 << acodec;
+            if (want == acodec) {
+                s->codec.codec = acodec;
+                s->codec.name = hb_aptx_name(acodec);
+                s->codec.ceil = 0;
+                memcpy(s->aptx_cfg, acfg, (size_t)alen);
+                s->aptx_cfg_len = alen;
+                s->sink.sample_rate = 48000;
+                s->sink.channels = 2;
+                log_line("codec: %s 48 kHz stereo selected (cfg %02x %02x %02x "
+                         "%02x %02x %02x %02x %02x %02x %02x %02x)",
+                         hb_aptx_name(acodec), acfg[0], acfg[1], acfg[2],
+                         acfg[3], acfg[4], acfg[5], acfg[6], acfg[7],
+                         acfg[8], acfg[9], acfg[10]);
+                return 1;
+            }
+        } else if (want == acodec) {
+            log_line("aptx: NOT SUPPORTED: %s (classic %#04x, HD %#04x, LL %#04x)",
+                     why ? why : "?",
+                     s->sink.aptx.have_classic ? s->sink.aptx.classic[0] : 0,
+                     s->sink.aptx.have_hd ? s->sink.aptx.hd[0] : 0,
+                     s->sink.aptx.have_ll ? s->sink.aptx.ll[0] : 0);
+            log_line("aptx: falling back to SBC");
+        }
+    }
+
+    if (!sbc_ok) {
+        log_line("sbc: NOT SUPPORTED: %s (capabilities %02x)",
+                 sbc_why ? sbc_why : "?", caps[0]);
         return 0;
     }
-    memcpy(s->sbc_cfg, s->codec.cfg, 4);
-    s->bitpool = s->codec.start_bp;
-    s->sink.sample_rate = 48000;
-    s->sink.channels = 2;
-    s->sink.joint_stereo = (s->sbc_cfg[0] & 0x01) != 0;
-    log_line("codec: sink takes %s%s%s; asked %s -> %s (bitpool up to %d)",
+    log_line("codec: sink takes %s%s%s%s%s%s%s; asked %s -> %s (bitpool up to %d)",
              "SBC", (s->codec.avail & (1 << HB_CODEC_SBC_HQ)) ? ", SBC HQ" : "",
              (s->codec.avail & (1 << HB_CODEC_SBC_XQ)) ? ", SBC-XQ" : "",
+             (s->codec.avail & (1 << HB_CODEC_LDAC)) ? ", LDAC" : "",
+             (s->codec.avail & (1 << HB_CODEC_APTX)) ? ", aptX" : "",
+             (s->codec.avail & (1 << HB_CODEC_APTX_HD)) ? ", aptX HD" : "",
+             (s->codec.avail & (1 << HB_CODEC_APTX_LL)) ? ", aptX LL" : "",
              hb_codec_key(want), s->codec.name, s->codec.ceil);
     return 1;
 }
 
 static int configure_and_start(avdtp_session *s);
+
+/* Append the negotiated Media Codec element to p; returns its length. */
+static int build_codec_element(const avdtp_session *s, unsigned char *p)
+{
+    if (s->codec.codec == HB_CODEC_LDAC)
+        return hb_ldac_build_ie(p, s->ldac_cfg);
+    if (hb_aptx_is_codec(s->codec.codec))
+        return hb_aptx_build_ie(p, s->codec.codec, s->aptx_cfg,
+                                s->aptx_cfg_len);
+    p[0] = 0x07; p[1] = 0x06;             /* Media Codec, length 6 */
+    p[2] = 0x00; p[3] = 0x00;             /* audio, SBC */
+    memcpy(p + 4, s->sbc_cfg, 4);
+    return 8;
+}
+
+/* SetConfiguration body: ACP SEID, INT SEID, Media Transport, codec,
+ * optionally Delay Reporting. Returns the length. */
+static int build_set_config(avdtp_session *s, unsigned char *body, int with_delay)
+{
+    int n = 0;
+    body[n++] = (unsigned char)(s->sink.seid << 2);
+    body[n++] = (unsigned char)(s->int_seid << 2);
+    body[n++] = 0x01; body[n++] = 0x00;   /* Media Transport */
+    n += build_codec_element(s, body + n);
+    s->delay_on = 0;
+    if (with_delay && s->sink.delay_report) {
+        body[n++] = 0x08; body[n++] = 0x00;
+        s->delay_on = 1;
+    }
+    return n;
+}
 
 int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_codec, int no_xq)
 {
@@ -469,7 +620,7 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
         s->sink.bitpool_max = s->remote_sbc[3];
         s->sink.have_sbc = 1;
         s->sink.delay_report = s->delay_on;
-        if (!pick_sbc_config(s, s->want_codec)) {
+        if (!pick_codec_config(s, s->want_codec)) {
             s->unsupported_format = 1;
             return 0;
         }
@@ -528,13 +679,15 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
                         continue;
                     }
                     log_hex_prefix("avdtp: caps raw", caps, caps_len, 48);
-                    if (parse_sbc_caps(caps, caps_len, &s->sink)) {
+                    parse_sbc_caps(caps, caps_len, &s->sink);
+                    if (sink_has_wanted(&s->sink, s->want_codec)) {
                         if (in_use)
-                            log_line("avdtp: SBC on in-use SEID %d — still taking it", seid);
+                            log_line("avdtp: codec on in-use SEID %d — still taking it", seid);
                         picked = 1;
                         break;
                     }
-                    log_line("avdtp: SEID %d has no SBC (will try next / fallback)", seid);
+                    log_line("avdtp: SEID %d has no %s (will try next / fallback)", seid,
+                             wanted_name(s->want_codec));
                 }
             }
         }
@@ -566,8 +719,9 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
                 msg = get_caps_for_seid(s, seid, caps, (int)sizeof caps, &caps_len);
                 if (msg != AV_MSG_ACCEPT) continue;
                 log_hex_prefix("avdtp: caps raw", caps, caps_len, 48);
-                if (parse_sbc_caps(caps, caps_len, &s->sink)) {
-                    log_line("avdtp: SBC found on SEP seid=%d tsep=%s (last-resort)",
+                parse_sbc_caps(caps, caps_len, &s->sink);
+                if (sink_has_wanted(&s->sink, s->want_codec)) {
+                    log_line("avdtp: codec found on SEP seid=%d tsep=%s (last-resort)",
                              seid, tsep ? "SNK" : "SRC");
                     picked = 1;
                 }
@@ -579,11 +733,15 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
             return 0;
         }
     }
-    log_line("avdtp: SBC sink %d, capabilities %02x %02x, bitpool %u-%u",
+    log_line("avdtp: sink %d, SBC caps %02x %02x, bitpool %u-%u%s%s%s%s",
              s->sink.seid, s->sink.sbc_caps[0], s->sink.sbc_caps[1],
-             (unsigned)s->sink.bitpool_min, (unsigned)s->sink.bitpool_max);
+             (unsigned)s->sink.bitpool_min, (unsigned)s->sink.bitpool_max,
+             s->sink.have_ldac ? ", LDAC" : "",
+             s->sink.aptx.have_classic ? ", aptX" : "",
+             s->sink.aptx.have_hd ? ", aptX HD" : "",
+             s->sink.aptx.have_ll ? ", aptX LL" : "");
 
-    if (!pick_sbc_config(s, s->want_codec)) {
+    if (!pick_codec_config(s, s->want_codec)) {
         s->unsupported_format = 1;
         return 0;
     }
@@ -598,7 +756,7 @@ static int configure_and_start(avdtp_session *s)
     btlink *link = s->link;
     unsigned char body[64], rsp[256];
     int rsp_len = 0;
-    int msg;
+    int msg, sbc_retry = 0;
 
     if (s->remote_cfg) {
         /* Its configuration stands (pick_sbc_config stayed inside it). */
@@ -611,55 +769,55 @@ static int configure_and_start(avdtp_session *s)
         goto open_step;
     }
     /* SetConfiguration: ACP SEID, INT SEID, Media Transport + Media Codec */
+set_config:
     {
-        int n = 0, co;
-        body[n++] = (unsigned char)(s->sink.seid << 2);
-        body[n++] = (unsigned char)(s->int_seid << 2);
-        body[n++] = 0x01; body[n++] = 0x00; /* Media Transport */
-        body[n++] = 0x07; body[n++] = 0x06; /* Media Codec len 6 */
-        body[n++] = 0x00; /* Audio << 4 */
-        body[n++] = 0x00; /* SBC */
-        co = n;
-        memcpy(body + n, s->sbc_cfg, 4);
-        n += 4;
-        s->delay_on = 0;
-        s->sink_delay_x10 = 0;
-        s->delay_reports = 0;
-        if (s->sink.delay_report) {
-            /* The sink can tell us how much it buffers: ask for it. */
-            body[n++] = 0x08; body[n++] = 0x00;
-            s->delay_on = 1;
-        }
+        int n;
+        n = build_set_config(s, body, 1);
         log_hex_prefix("avdtp: SET_CONFIGURATION body", body, n, 32);
-        log_line("avdtp: SBC config %02x %02x bitpool %u-%u (freq %s, mode %s, "
-                 "blocks %s, subbands %s, alloc %s)",
-                 s->sbc_cfg[0], s->sbc_cfg[1], s->sbc_cfg[2], s->sbc_cfg[3],
-                 (s->sbc_cfg[0] & 0x10) ? "48k" : (s->sbc_cfg[0] & 0x20) ? "44.1k" : "?",
-                 (s->sbc_cfg[0] & 0x01) ? "joint" : (s->sbc_cfg[0] & 0x02) ? "stereo" :
-                 (s->sbc_cfg[0] & 0x04) ? "dual" : "mono",
-                 (s->sbc_cfg[1] & 0x10) ? "16" : (s->sbc_cfg[1] & 0x20) ? "12" :
-                 (s->sbc_cfg[1] & 0x40) ? "8" : "4",
-                 (s->sbc_cfg[1] & 0x04) ? "8" : "4",
-                 (s->sbc_cfg[1] & 0x01) ? "loudness" : "snr");
+        if (s->codec.codec == HB_CODEC_LDAC) {
+            log_line("avdtp: LDAC config %02x %02x (48 kHz stereo)",
+                     s->ldac_cfg[0], s->ldac_cfg[1]);
+        } else if (hb_aptx_is_codec(s->codec.codec)) {
+            log_line("avdtp: %s config %02x %02x %02x %02x %02x %02x %02x "
+                     "%02x %02x %02x %02x (48 kHz stereo)",
+                     hb_aptx_name(s->codec.codec),
+                     s->aptx_cfg[0], s->aptx_cfg[1], s->aptx_cfg[2],
+                     s->aptx_cfg[3], s->aptx_cfg[4], s->aptx_cfg[5],
+                     s->aptx_cfg[6], s->aptx_cfg[7], s->aptx_cfg[8],
+                     s->aptx_cfg[9], s->aptx_cfg[10]);
+        } else {
+            log_line("avdtp: SBC config %02x %02x bitpool %u-%u (freq %s, mode %s, "
+                     "blocks %s, subbands %s, alloc %s)",
+                     s->sbc_cfg[0], s->sbc_cfg[1], s->sbc_cfg[2], s->sbc_cfg[3],
+                     (s->sbc_cfg[0] & 0x10) ? "48k" : (s->sbc_cfg[0] & 0x20) ? "44.1k" : "?",
+                     (s->sbc_cfg[0] & 0x01) ? "joint" : (s->sbc_cfg[0] & 0x02) ? "stereo" :
+                     (s->sbc_cfg[0] & 0x04) ? "dual" : "mono",
+                     (s->sbc_cfg[1] & 0x10) ? "16" : (s->sbc_cfg[1] & 0x20) ? "12" :
+                     (s->sbc_cfg[1] & 0x40) ? "8" : "4",
+                     (s->sbc_cfg[1] & 0x04) ? "8" : "4",
+                     (s->sbc_cfg[1] & 0x01) ? "loudness" : "snr");
+        }
         msg = avdtp_cmd(s, AV_SET_CONFIGURATION, body, n, rsp, (int)sizeof rsp, &rsp_len);
         if (msg != AV_MSG_ACCEPT && s->delay_on) {
             log_line("avdtp: configuration with delay reporting refused — retrying without");
-            n -= 2;
-            s->delay_on = 0;
+            n = build_set_config(s, body, 0);
             msg = avdtp_cmd(s, AV_SET_CONFIGURATION, body, n, rsp, (int)sizeof rsp, &rsp_len);
         }
-        if (msg != AV_MSG_ACCEPT && s->codec.codec != HB_CODEC_SBC && pick_sbc_config(s, HB_CODEC_SBC)) {
-            /* The sink refused the high-quality flavour: plain SBC. */
-            log_line("avdtp: %s refused — falling back to SBC", s->want_codec == HB_CODEC_AUTO ? "auto pick" : "requested codec");
-            memcpy(body + co, s->sbc_cfg, 4);
+        if (msg != AV_MSG_ACCEPT && s->codec.codec != HB_CODEC_SBC &&
+            pick_codec_config(s, HB_CODEC_SBC)) {
+            /* The sink refused LDAC/HQ/XQ: plain SBC. */
+            log_line("avdtp: %s refused — falling back to SBC",
+                     s->want_codec == HB_CODEC_AUTO ? "auto pick" : "requested codec");
+            n = build_set_config(s, body, s->delay_on);
             msg = avdtp_cmd(s, AV_SET_CONFIGURATION, body, n, rsp, (int)sizeof rsp, &rsp_len);
         }
-        if (msg != AV_MSG_ACCEPT && s->sbc_cfg[2] != s->sbc_cfg[3]) {
+        if (msg != AV_MSG_ACCEPT && s->codec.codec == HB_CODEC_SBC &&
+            s->sbc_cfg[2] != s->sbc_cfg[3]) {
             /* Some sinks only take a single bitpool: retry fixed (no adaptation). */
             log_line("avdtp: bitpool range %u-%u refused — retrying with fixed bitpool %d",
                      s->sbc_cfg[2], s->sbc_cfg[3], s->bitpool);
             s->sbc_cfg[2] = s->sbc_cfg[3] = (unsigned char)s->bitpool;
-            memcpy(body + co, s->sbc_cfg, 4);
+            n = build_set_config(s, body, s->delay_on);
             msg = avdtp_cmd(s, AV_SET_CONFIGURATION, body, n, rsp, (int)sizeof rsp, &rsp_len);
         }
         if (msg != AV_MSG_ACCEPT) {
@@ -732,6 +890,23 @@ open_step:
     log_line("avdtp: media channel open scid %#x (signaling scid %#x)",
              s->media_scid, s->sig_scid);
 
+    if (s->codec.codec == HB_CODEC_LDAC && !s->remote_cfg && !sbc_retry) {
+        unsigned m = btlink_chan_peer_mtu(link, s->media_scid);
+        if (m < 679) {
+            log_line("avdtp: LDAC needs media MTU 679, the sink has %u — "
+                     "closing and falling back to SBC", m);
+            sbc_retry = 1;
+            body[0] = (unsigned char)(s->sink.seid << 2);
+            (void)avdtp_cmd(s, AV_CLOSE, body, 1, rsp, (int)sizeof rsp, &rsp_len);
+            btlink_chan_close(link, s->media_scid);
+            s->media_scid = 0;
+            s->configured = 0;
+            if (!pick_codec_config(s, HB_CODEC_SBC)) return 0;
+            goto set_config;
+        }
+        log_line("avdtp: LDAC media MTU %u", m);
+    }
+
 start_step:
     /* Start */
     body[0] = (unsigned char)(s->sink.seid << 2);
@@ -740,8 +915,17 @@ start_step:
         log_line("avdtp: start status %d, streaming anyway", msg);
     }
     s->streaming = 1;
-    log_line("avdtp: streaming SBC %d Hz, bitpool %d",
-             s->sink.sample_rate, s->bitpool);
+    if (s->codec.codec == HB_CODEC_LDAC) {
+        log_line("avdtp: streaming LDAC %d Hz stereo",
+                 s->sink.sample_rate ? s->sink.sample_rate : 48000);
+    } else if (hb_aptx_is_codec(s->codec.codec)) {
+        log_line("avdtp: streaming %s %d Hz stereo",
+                 hb_aptx_name(s->codec.codec),
+                 s->sink.sample_rate ? s->sink.sample_rate : 48000);
+    } else {
+        log_line("avdtp: streaming SBC %d Hz, bitpool %d",
+                 s->sink.sample_rate, s->bitpool);
+    }
     return 1;
 }
 
@@ -829,6 +1013,10 @@ int avdtp_switch_codec(avdtp_session *s, int want_codec, int no_xq)
     s->streaming = 0;
     s->configured = 0;
     s->remote_closed = 0;
+    /* The user picked a codec: from here the source drives the new
+     * configuration, even on a sink that configured the first stream. */
+    s->remote_cfg = 0;
+    s->remote_open = 0;
     if (s->media_scid) {
         btlink_chan_close(s->link, s->media_scid);
         s->media_scid = 0;
@@ -846,7 +1034,7 @@ int avdtp_switch_codec(avdtp_session *s, int want_codec, int no_xq)
     s->no_xq = no_xq;
     s->rtp_seq = 1;
     s->rtp_ts = 0;
-    if (!pick_sbc_config(s, want_codec) && !pick_sbc_config(s, HB_CODEC_SBC))
+    if (!pick_codec_config(s, want_codec) && !pick_codec_config(s, HB_CODEC_SBC))
         return 0;
     return configure_and_start(s);
 }
