@@ -5,7 +5,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-static const char *const g_codec_keys[HB_CODEC_N] = { "auto", "sbc", "hq", "xq" };
+static const char *const g_codec_keys[HB_CODEC_N] = { "auto", "sbc", "hq", "xq", "ldac" };
 
 const char *hb_codec_key(int codec)
 {
@@ -24,6 +24,7 @@ void hb_prefs_default(hb_prefs *p)
 {
     memset(p, 0, sizeof *p);
     p->codec = HB_CODEC_AUTO;
+    p->ldac_q = HB_LDAC_Q_DEFAULT;
     p->latency_ms = HB_LAT_DEFAULT_MS;
     p->gain_pct = -1;
     p->hs_vol = -1;
@@ -88,6 +89,10 @@ void hb_prefs_parse(hb_prefs *p, const char *t)
         if (!strcmp(line, "codec")) {
             int c = hb_codec_from_key(v);
             if (c >= 0) p->codec = c;
+        } else if (!strcmp(line, "ldac_q")) {
+            const char *end;
+            long q = parse_long(v, &end);
+            if (end != v) p->ldac_q = clampi((int)q, 0, 2);
         } else if (!strcmp(line, "auto_xq")) {
             p->auto_no_xq = !strcmp(v, "off");
         } else if (!strcmp(line, "latency_ms")) {
@@ -146,8 +151,9 @@ void hb_prefs_parse(hb_prefs *p, const char *t)
 int hb_prefs_format(const hb_prefs *p, char *out, int max)
 {
     int n = snprintf(out, (size_t)max,
-                     "codec=%s\nauto_xq=%s\nlatency_ms=%d\neq=%s\neq_db=",
-                     hb_codec_key(p->codec), p->auto_no_xq ? "off" : "on",
+                     "codec=%s\nldac_q=%d\nauto_xq=%s\nlatency_ms=%d\neq=%s\neq_db=",
+                     hb_codec_key(p->codec), p->ldac_q,
+                     p->auto_no_xq ? "off" : "on",
                      p->latency_ms, p->eq_on ? "on" : "off");
     int i;
     for (i = 0; i < HB_EQ_BANDS && n > 0 && n < max; i++)
