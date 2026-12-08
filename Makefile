@@ -48,6 +48,22 @@ test-dump:
 	$(BUILD)/host/test_media_dump $(BUILD)/host/media_dump_xq.bin 200 xq
 	python3 tests/decode_dump $(BUILD)/host/media_dump_xq.bin $(BUILD)/host/media_dump_xq.wav --expect-hz 1000
 
+# LDAC wire format: capability element, negotiation, ladder, media framing.
+test-ldac:
+	@mkdir -p $(BUILD)/host
+	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc -Isrc/a2dp -Isrc/bt tests/test_ldac.c src/a2dp/ldac.c src/a2dp/avdtp_media.c -o $(BUILD)/host/test_ldac
+	$(BUILD)/host/test_ldac
+
+# LDAC encoder: libldac adapter, bitrates, frame packing and steps.
+test-ldac-enc:
+	@mkdir -p $(BUILD)/host
+	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc -Isrc/a2dp \
+	  -Isrc/third_party/libldac/inc -Isrc/third_party/libldac/src \
+	  tests/test_ldac_enc.c src/a2dp/ldac_enc.c \
+	  src/third_party/libldac/src/ldaclib.c src/third_party/libldac/src/ldacBT.c \
+	  -lm -o $(BUILD)/host/test_ldac_enc
+	$(BUILD)/host/test_ldac_enc
+
 # Web page, SDP records, AVRCP absolute volume, gain/limiter.
 test-control:
 	@mkdir -p $(BUILD)/host
@@ -101,7 +117,7 @@ rtl-fw:
 
 # Every host test runs, even after one fails; the failures are listed at the
 # end and make test fails if there was any.
-TESTS := test-sbc test-dump test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
+TESTS := test-sbc test-dump test-ldac test-ldac-enc test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
 
 test:
 	@failed=""; for t in $(TESTS); do $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; done; \

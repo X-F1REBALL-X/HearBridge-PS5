@@ -27,6 +27,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 - One file for every PS5 (Marvell/NXP or MediaTek Bluetooth).
 - **USB Bluetooth adapters:** Realtek RTL8761BU (bundled firmware) and CSR8510, plus the console chip.
+- **LDAC** on headsets that support it (990 / 660 / 330 kbps, adaptive bitrate).
 - **Adapter picker** in Settings with instant switching; one pairing shared across adapters.
 - Headset connect and disconnect auto mode.
 - Interface layout updates for TV use.
@@ -121,6 +122,10 @@ Bundled RTL8761BU firmware blobs are from the
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 `rtl_bt` tree (Realtek Semiconductor Corporation). See
 [assets/firmware/LICENCE.rtlwifi_firmware.txt](assets/firmware/LICENCE.rtlwifi_firmware.txt).
+
+LDAC encoding uses [AOSP libldac](https://android.googlesource.com/platform/external/libldac)
+(Sony Corporation, Apache-2.0). See `src/third_party/libldac/LICENSE` and
+`NOTICE`.
 
 ## License
 
