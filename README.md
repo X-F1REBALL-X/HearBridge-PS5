@@ -27,6 +27,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 - One file for every PS5 (Marvell/NXP or MediaTek Bluetooth).
 - **USB Bluetooth adapters:** Realtek RTL8761BU (bundled firmware) and CSR8510, plus the console chip.
+- **LDAC** on headsets that support it (990 / 660 / 330 kbps, adaptive bitrate).
 - **Adapter picker** in Settings with instant switching; one pairing shared across adapters.
 - Headset connect and disconnect auto mode.
 - Interface layout updates for TV use.
@@ -36,7 +37,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 ## Install
 
-1. Download **HearBridge-1.4.4.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
+1. Download **HearBridge-1.5.0.elf** from the [latest release](https://github.com/johnneerdael/HearBridge-PS5/releases/latest).
 2. Send it to your ELF loader on port 9021.
 3. Open **http://&lt;console-ip&gt;:6767** or the **HearBridge** tile, then pair your headphones in **Settings**.
 
@@ -48,7 +49,7 @@ The PS5 only fills its USB audio path while a USB headset is selected. A small E
 
 Board tested: **ESP32-S3 DevKitC-1** (N16R8).
 
-1. Download **ESP32-S3-PS5-Audio-Sink.bin** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
+1. Download **ESP32-S3-PS5-Audio-Sink.bin** from the [latest release](https://github.com/johnneerdael/HearBridge-PS5/releases/latest).
 2. Flash it to the ESP32-S3 UART port at offset `0x0` (esptool, or [esptool-js](https://espressif.github.io/esptool-js/) in a browser).
 3. Plug the board's USB-OTG port into the PS5, select **USB Headphones (PS5 Audio Sink)** as the output, and in HearBridge set capture to USB audio.
 
@@ -121,6 +122,10 @@ Bundled RTL8761BU firmware blobs are from the
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 `rtl_bt` tree (Realtek Semiconductor Corporation). See
 [assets/firmware/LICENCE.rtlwifi_firmware.txt](assets/firmware/LICENCE.rtlwifi_firmware.txt).
+
+LDAC encoding uses [AOSP libldac](https://android.googlesource.com/platform/external/libldac)
+(Sony Corporation, Apache-2.0). See `src/third_party/libldac/LICENSE` and
+`NOTICE`.
 
 ## License
 

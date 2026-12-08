@@ -904,7 +904,7 @@ html,body{background:#121117!important}
 .v2 #pg2 .conn{--acc:var(--ember)}
 .v2 #pg2 .conn>.note{margin:0 0 .35rem;font-size:.82rem;line-height:1.25}
 .v2 #pg2 .seg{display:grid;grid-auto-flow:row;grid-template-columns:1fr 1fr;grid-gap:.55rem;margin:0 0 .45rem}
-.v2 #pg2 #codecs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.v2 #pg2 #codecs{grid-template-columns:repeat(5,minmax(0,1fr))}
 .v2 #pg2 .seg:empty{display:none}
 .v2 #pg2 .seg button{padding:.72rem .5rem;font-size:1.12rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v2 .seg button.act,.v2 #pg2 .seg button.act{background:rgba(255,255,255,.04);border-color:var(--acc);color:var(--acc)}
@@ -1237,7 +1237,7 @@ html,body{height:auto!important;overflow:auto!important}
 .v2 #pg2 .seg button{
   padding:1.2rem .85rem!important;font-size:1.28rem!important;min-height:3.5rem!important;border-radius:.85rem!important
 }
-.v2 #pg2 #codecs{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.v2 #pg2 #codecs{grid-template-columns:repeat(5,minmax(0,1fr))!important}
 .v2 #pg2 .usbtile{padding:1.2rem 1rem!important;font-size:1.28rem!important;min-height:3.5rem!important;border-radius:.85rem!important}
 .v2 #pg2 .usbtile .usbname{font-size:1.35rem!important}
 
@@ -1445,7 +1445,7 @@ html,body{height:auto!important;overflow:auto!important}
 <p class="bkmsg" id="bkmsg"></p>
 <input type="file" id="bkfile" accept=".json,application/json" style="display:none">
 </section><section class="card bkr" style="--acc:var(--edge2)"><p class="label" data-i18n="bkHere">Backups</p><div class="bklist" id="bklist"></div><p class="k note" data-i18n="rsNote">Restore replaces the saved headsets and settings on this console.</p></section></div></div>
-<div class="pg" id="pg2" style="--acc:var(--ember)"><div class="ph"><h2 data-i18n="connection">Connection</h2><p class="k note" data-i18n="connSub">Adapter, codec and live numbers</p></div><div class="cols"><section class="card conn" style="--acc:var(--ember)"><p class="label" data-i18n="adapterPick">Bluetooth adapter</p><p class="k note" data-i18n="adapterHint">Auto prefers a Realtek USB stick when one is plugged in. Changing this restarts Bluetooth.</p><div class="seg" id="adseg"><button type="button" id="adauto" data-i18n="adapterAuto">Auto</button><button type="button" id="adint" data-i18n="adapterInternal">Console chip</button><button type="button" id="adusb" data-i18n="adapterUsb">USB adapter</button></div><div class="seg" id="adnodes"></div><p class="k note" id="admsg"></p><div class="chiprow"><span class="k" data-i18n="current">In use</span><span class="v" id="chipv">-</span></div><p class="label lbl2" data-i18n="usbAudio">USB Headphones</p><div class="usbrow" id="usbrow" aria-live="polite"><div class="usbtile off" id="usbtile-esp"><span class="usbname" data-i18n="usbEsp">ESP</span><span class="usbst" id="usbst-esp" hidden data-i18n="usbConnected">Connected</span></div></div><p class="k note" data-i18n="usbHint">Plug in an ESP32-S3, then set Sound → Output to USB Headphones. For Tempest 3D stereo mix.</p><p class="label lbl2" data-i18n="codec">Codec</p><div class="seg" id="codecs"><button id="cd0" data-i18n="codecAuto">Auto</button><button id="cd1">SBC</button><button id="cd2">SBC HQ</button><button id="cd3">SBC-XQ</button></div><p class="k note" id="codecnote" data-i18n="codecHint">Auto is plain SBC. SBC HQ and SBC-XQ only if you pick them, and only when this headset supports them.</p><p class="k note cno" id="codecno"></p><p class="k note cno" id="xqnote"></p></section><section class="card status" style="--acc:var(--cyan)"><div class="shead"><p class="label" data-i18n="liveStatus">Live status</p><span class="sp"></span><a class="diag" href="/api/diag" title="/api/diag">diag.txt</a></div><div class="kv">
+<div class="pg" id="pg2" style="--acc:var(--ember)"><div class="ph"><h2 data-i18n="connection">Connection</h2><p class="k note" data-i18n="connSub">Adapter, codec and live numbers</p></div><div class="cols"><section class="card conn" style="--acc:var(--ember)"><p class="label" data-i18n="adapterPick">Bluetooth adapter</p><p class="k note" data-i18n="adapterHint">Auto prefers a Realtek USB stick when one is plugged in. Changing this restarts Bluetooth.</p><div class="seg" id="adseg"><button type="button" id="adauto" data-i18n="adapterAuto">Auto</button><button type="button" id="adint" data-i18n="adapterInternal">Console chip</button><button type="button" id="adusb" data-i18n="adapterUsb">USB adapter</button></div><div class="seg" id="adnodes"></div><p class="k note" id="admsg"></p><div class="chiprow"><span class="k" data-i18n="current">In use</span><span class="v" id="chipv">-</span></div><p class="label lbl2" data-i18n="usbAudio">USB Headphones</p><div class="usbrow" id="usbrow" aria-live="polite"><div class="usbtile off" id="usbtile-esp"><span class="usbname" data-i18n="usbEsp">ESP</span><span class="usbst" id="usbst-esp" hidden data-i18n="usbConnected">Connected</span></div></div><p class="k note" data-i18n="usbHint">Plug in an ESP32-S3, then set Sound → Output to USB Headphones. For Tempest 3D stereo mix.</p><p class="label lbl2" data-i18n="codec">Codec</p><div class="seg" id="codecs"><button id="cd0" data-i18n="codecAuto">Auto</button><button id="cd1">SBC</button><button id="cd2">SBC HQ</button><button id="cd3">SBC-XQ</button><button id="cd4">LDAC</button></div><div class="seg" id="ldacq" style="display:none"><button id="lq0">HQ</button><button id="lq1">SQ</button><button id="lq2">MQ</button></div><p class="k note" id="ldachint" style="display:none" data-i18n="ldacHint">LDAC quality: HQ 990, SQ 660, MQ 330 kbps. Bitrate adapts to the link; a noisy link needs more buffer.</p><p class="k note" id="codecnote" data-i18n="codecHint">Auto is plain SBC. SBC HQ, SBC-XQ and LDAC only if you pick them, and only when this headset supports them.</p><p class="k note cno" id="codecno"></p><p class="k note cno" id="xqnote"></p></section><section class="card status" style="--acc:var(--cyan)"><div class="shead"><p class="label" data-i18n="liveStatus">Live status</p><span class="sp"></span><a class="diag" href="/api/diag" title="/api/diag">diag.txt</a></div><div class="kv">
 <span class="k" data-i18n="format" data-i18n-title="fmtTip">Format</span><span class="chips" id="fmtd">-</span>
 <span class="k" data-i18n="battery">Battery</span><span class="v" id="batv">-</span>
 <span class="k" data-i18n="packets">Packets / SBC frames</span><span class="v" id="pk">-</span>
@@ -1660,7 +1660,7 @@ if(Date.now()-devT>3000){devT=Date.now();devices();saved();blocked()}
 drawSaved();
 $('pk').textContent=S.pkts+' / '+S.frames+(S.backlog?' ('+t('queue')+' '+S.backlog+')':'');
 
-setHtml('fmt',S.sample_rate?chips([[S.codec||'SBC','hi n'],[S.sample_rate+' Hz','n']]):'-');setHtml('fmtd',S.sample_rate?chips([[S.codec||'SBC','hi n'],[S.sample_rate+' Hz','n'],['bitpool '+S.bitpool+(S.bitpool_max>S.bitpool_min?' ('+S.bitpool_min+'-'+S.bitpool_max+')':''),'n'],[S.per_packet+' '+t('perPkt')]]):'-');
+setHtml('fmt',S.sample_rate?chips([[S.codec||'SBC','hi n'],[S.sample_rate+' Hz','n']]):'-');setHtml('fmtd',S.sample_rate?chips([[S.codec||'SBC','hi n'],[S.sample_rate+' Hz','n'],[S.codec==='LDAC'?(S.kbps||0)+' kbps':'bitpool '+S.bitpool+(S.bitpool_max>S.bitpool_min?' ('+S.bitpool_min+'-'+S.bitpool_max+')':''),'n'],[S.per_packet+' '+t('perPkt')]]):'-');
 var av=S.avrcp||{},avUp=av.connected||av.absolute_volume||av.notifications||av.sink_volume;
 /* one way unless proven: "follows the headset" only after the headset itself moved the volume */
 var vmode=!av.sink_volume?'volSoftware':S.hs_moves>0?'volFollows':'volSetsHeadset';$('hvnote').textContent=avUp?t(vmode):'';
@@ -1696,14 +1696,18 @@ drawExtras();
 $('mute').className=S.muted?'ember':'';$('mute').textContent=t(S.muted?'unmute':'mute');
 $('tone').className=S.tone?'act':'';$('tone').textContent=t(S.tone?'toneOn':'tone');
 /* only what this headset's capabilities allow can be picked (the server refuses the rest too) */
-var CN=['','SBC','SBC HQ','SBC-XQ'],nos=[];
+var CN=['','SBC','SBC HQ','SBC-XQ','LDAC'],nos=[];
 /* Auto: show what it is actually streaming (button label, hint line, outline on that codec) */
 var auto=!(S.codec_pref|0),live=auto&&S.sample_rate>0&&S.codec?CN.indexOf(S.codec):-1;
 $('cd0').textContent=t('codecAuto')+(live>0?' · '+CN[live]:'');
 /* long languages (ar, de) on small screens: shrink the Auto label until it fits, never clip */
 var c0=$('cd0'),fs=['','.78rem','.7rem','.62rem'];for(var fi=0;fi<fs.length;fi++){c0.style.fontSize=fs[fi];if(c0.scrollWidth<=c0.clientWidth)break}
-for(var ci=0;ci<4;ci++){var cb=$('cd'+ci),ok=ci<2||!!(S.codec_avail&(1<<ci));cb.disabled=!ok;
+for(var ci=0;ci<5;ci++){var cb=$('cd'+ci),ok=ci<2||!!(S.codec_avail&(1<<ci));cb.disabled=!ok;
 cb.className=!ok?'no':(S.codec_pref|0)==ci?'act':ci==live?'cur':'';if(!ok)nos.push(CN[ci])}
+var lq=$('ldacq'),lh=$('ldachint'),lqok=!!(S.codec_avail&(1<<4));
+if(lq)lq.style.display=lqok?'':'none';
+if(lh)lh.style.display=lqok?'':'none';
+for(var qi=0;qi<3;qi++){var qb=$('lq'+qi);if(qb)qb.className=((S.ldac_q|0)===qi)?'act':''}
 var ap=live>0?'<span class="apick">'+esc(t('autoPicked').replace('%s',CN[live]))+'</span>':'',
 cn=!nos.length?'':S.codec_avail?esc(t('codecNo')+': '+nos.join(', ')):esc(t('codecWait'));
 setHtml('codecno',ap&&cn?ap+' · '+cn:ap||cn)
@@ -1875,7 +1879,8 @@ $('latauto').onclick=function(){var au=S&&S.lat_extra&&S.lat_extra.auto;act('/ap
 function markLat(){latTouch=1;$('latt').textContent=$('lat').value+' ms';pushLat($('lat').value)}
 $('lat').oninput=markLat;$('lat').onchange=markLat;
 $('lat').onmouseup=markLat;$('lat').ontouchend=markLat;$('lat').onpointerup=markLat;
-for(var cj=0;cj<4;cj++)$('cd'+cj).onclick=(function(m){return function(){if(!this.disabled)act('/api/codec?mode='+m)}})(cj);
+for(var cj=0;cj<5;cj++)$('cd'+cj).onclick=(function(m){return function(){if(!this.disabled)act('/api/codec?mode='+m)}})(cj);
+for(var qj=0;qj<3;qj++)$('lq'+qj).onclick=(function(m){return function(){act('/api/ldacq?q='+m)}})(qj);
 $('adauto').onclick=function(){pickAd('auto')};$('adint').onclick=function(){pickAd('internal')};$('adusb').onclick=function(){pickAd('usb')};
 function armScan(){scanLive=Date.now()+12000;$('scanning').style.display='';devices()}
 $('scan').onclick=scanPress;$('blkadd').onclick=blockAdd;
