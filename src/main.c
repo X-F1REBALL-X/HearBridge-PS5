@@ -4203,8 +4203,10 @@ int main(void)
         if (want_ad) g_ctl.req_adapter = 0;
         CTL_UNLOCK(&g_ctl);
         if (want_ad || transport_dead(hci)) {
+            int ac_on;
             CTL_LOCK(&g_ctl);
             paused = g_ctl.paused;
+            ac_on = g_ctl.auto_connect;
             CTL_UNLOCK(&g_ctl);
             if (want_ad) note_event("Switching Bluetooth adapter");
             if (!reopen_bt(&hci, &asess, &opts, &ini)) { rc = 0; break; }
@@ -4215,8 +4217,15 @@ int main(void)
                  * using, right away. (Adapter switch used to skip this, so the
                  * page left the headset disconnected after reopen.) */
                 memset(&g_pending, 0, sizeof g_pending);
-                g_pending.kind = CMD_RECONNECT;
-                if (want_ad) g_user_connect = 1;
+                if (!want_ad &&
+                    hb_startup_autoconnect(ac_on && access(AUTO_OFF_FILE, F_OK) != 0,
+                                           hci_usb_is_external(), !hb_block_has(ini.addr))) {
+                    g_pending.kind = CMD_AUTO_RECONNECT;
+                    g_bg_pages = 0;
+                } else {
+                    g_pending.kind = CMD_RECONNECT;
+                    if (want_ad) g_user_connect = 1;
+                }
             }
         }
         r = run_session(asess, hci, &ini);
@@ -4341,9 +4350,20 @@ int main(void)
                     g_rest_resume = g_rest_wake = 0;
                     note_event("Console woke up, reconnecting the headset");
                     if (ini.ok) {
+                        int ac_on;
+                        CTL_LOCK(&g_ctl);
+                        ac_on = g_ctl.auto_connect;
+                        CTL_UNLOCK(&g_ctl);
                         memset(&g_pending, 0, sizeof g_pending);
-                        g_pending.kind = CMD_RECONNECT;
-                        g_user_connect = 1;
+                        if (hb_startup_autoconnect(ac_on && access(AUTO_OFF_FILE, F_OK) != 0,
+                                                   hci_usb_is_external(), !hb_block_has(ini.addr))) {
+                            g_pending.kind = CMD_AUTO_RECONNECT;
+                            g_user_connect = 0;
+                            g_bg_pages = 0;
+                        } else {
+                            g_pending.kind = CMD_RECONNECT;
+                            g_user_connect = 1;
+                        }
                         break;
                     }
                 }
@@ -4409,8 +4429,6 @@ int main(void)
                         g_ready_psm = bpsm;
                         break;
                     }
-                    (void)woke_up();
-
                 } else {
                     idle_pump(hci, 100);
                 }
