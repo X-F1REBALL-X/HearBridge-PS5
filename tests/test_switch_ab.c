@@ -37,6 +37,7 @@ static void push(const unsigned char *e, int n)
 static struct { long at; unsigned char e[16]; int n; } later[8];
 static int nlater;
 static long cc_delay, auth_delay;   /* ms; 0 = answer at once, <0 = never */
+static int peer_lkr;               /* the headset starts authentication itself */
 static void push_at(long at, const unsigned char *e, int n)
 {
     if (nlater < 8) { later[nlater].at = at; memcpy(later[nlater].e, e, (size_t)n); later[nlater].n = n; nlater++; }
@@ -65,6 +66,7 @@ static int f_cmd(void *s, unsigned op, const void *a, int n)
         unsigned char e[13] = { 0x03, 11, 0, (unsigned char)next_handle, 0 };
         cstatus(op); memcpy(e + 5, p, 6); e[11] = 1; e[12] = 0;
         if (cc_delay > 0) push_at(now_ms() + cc_delay, e, 13); else if (!cc_delay) push(e, 13);
+        if (peer_lkr) { unsigned char k[8] = { 0x17, 6 }; memcpy(k + 2, p, 6); push(k, 8); }
         next_handle++;
     } else if (op == 0x0411) {                           /* Authentication Requested */
         unsigned char e[5] = { 0x06, 3, 0, p[0], p[1] };
@@ -294,6 +296,34 @@ int main(void)
         btlink_disconnect(c);
         btlink_destroy(c);
         cc_delay = auth_delay = 0;
+    }
+    {
+        /* Our own page: we are the initiator and ask for authentication
+         * right away (live log: 0.84 s idle between ACL up and it). */
+        unsigned char E[6] = { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36 };
+        btlink *e = btlink_create(hci, 1021, 7);
+        long t = now_ms();
+        CHECK(btlink_connect(e, E, 1, 0, key, 4, nm, sizeof nm, 5000) && btlink_is_up(e),
+              "own page: connects");
+        CHECK(now_ms() - t < 500, "own page: authentication asked without the 0.8 s wait");
+        btlink_disconnect(e);
+        btlink_destroy(e);
+    }
+    {
+        /* The headset sent its Link Key Request first: it authenticates
+         * itself, so ours waits the old 0.8 s (no LMP collision). */
+        unsigned char F[6] = { 0x41, 0x42, 0x43, 0x44, 0x45, 0x46 };
+        btlink *f = btlink_create(hci, 1021, 7);
+        int from = nops;
+        long t = now_ms();
+        peer_lkr = 1;
+        CHECK(btlink_connect(f, F, 1, 0, key, 4, nm, sizeof nm, 5000) && btlink_is_up(f),
+              "headset authenticates first: connects");
+        CHECK(now_ms() - t >= 750 && count_op(from, 0x0411) == 1,
+              "headset authenticates first: ours only after 0.8 s");
+        peer_lkr = 0;
+        btlink_disconnect(f);
+        btlink_destroy(f);
     }
     {
         /* Our page answered, authentication never: a failure of its own

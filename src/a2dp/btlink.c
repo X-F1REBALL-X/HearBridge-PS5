@@ -60,6 +60,9 @@ enum {
  * own, whatever was left of the caller's page timeout: a headset that
  * answered a 5 s page after 4.2 s was cut off 0.8 s later, 46 ms before
  * its Authentication Requested (adapter switch log, 1.4.5). */
+#ifndef AUTH_OWN_PAGE_MS
+#define AUTH_OWN_PAGE_MS  100
+#endif
 #ifndef AUTH_BUDGET_MS
 #define AUTH_BUDGET_MS    10000
 #endif
@@ -140,6 +143,7 @@ struct btlink {
     unsigned handle;
     unsigned char addr[6];
     int auth_sent, auth_ok, enc_sent, enc_on;
+    int peer_auth;          /* Link Key Request before ours: the headset authenticates */
     long t_conn;
     unsigned char link_key[16];
     unsigned char key_type;
@@ -1665,6 +1669,7 @@ static void on_event(btlink *l, const unsigned char *ev, int nEv)
     if (ev[0] == 0x17 && nEv >= 8 && same_addr(ev + 2, l->addr)) {
         unsigned char kr[22];
         int q;
+        if (!l->auth_sent) l->peer_auth = 1;
         if (!l->have_key) {
             fire_cmd(l->hci, HB_OP_LINK_KEY_NEG_REPLY, ev + 2, 6);
             log_line("btlink: Link Key Neg Reply");
@@ -1717,9 +1722,14 @@ static void drive_auth(btlink *l)
     long now = now_ms();
 
     if (!l->connected) return;
-    /* Reconnect: give the remote a short window to auth itself. */
+    /* Reconnect: a headset that called us gets 0.8 s to authenticate
+     * itself, as before. On our own page we are the initiator: ask after
+     * AUTH_OWN_PAGE_MS (live log, CSR + OnePlus: 0.84 s of nothing between
+     * ACL up and our Authentication Requested on every reconnect), unless
+     * the headset already started (its Link Key Request came first). */
     if (!l->auth_ok && !l->auth_sent &&
-        now - l->t_conn >= (l->fresh_pair ? 0 : 800)) {
+        now - l->t_conn >= (l->fresh_pair ? 0 :
+                            (l->acc_got || l->peer_auth) ? 800 : AUTH_OWN_PAGE_MS)) {
         put16(p, l->handle);
         fire_cmd(l->hci, HB_OP_AUTH_REQUESTED, p, 2);
         l->auth_sent = 1;
@@ -1925,6 +1935,7 @@ void (*btlink_on_acl_up)(const unsigned char addr[6]);
 static void link_reset(btlink *l)
 {
     l->connected = l->auth_sent = l->auth_ok = l->enc_sent = l->enc_on = 0;
+    l->peer_auth = 0;
     l->handle = 0;
     l->retry_create = l->create_retries = l->purge_fail = 0;
     l->need_drop = 0;
@@ -2133,6 +2144,7 @@ static int connect_paged(btlink *l, const unsigned char addr[6],
     if (!l || !addr) return 0;
     memcpy(l->addr, addr, 6);
     l->connected = l->auth_sent = l->auth_ok = l->enc_sent = l->enc_on = 0;
+    l->peer_auth = 0;
     l->handle = 0;
     l->retry_create = 0;
     l->create_retries = 0;
