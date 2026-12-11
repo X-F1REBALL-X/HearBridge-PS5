@@ -189,6 +189,7 @@ static int accept_one(btlink *link, const headset_ini *ini, int ms)
  * second or two; this only bounds a miss. Long enough that a slow page
  * still finishes, short enough that we do not sit for half a minute. */
 #define HB_PAGE_MS 5000
+#define HB_BG_PAGE_MS 1500
 #define AUTO_OFF_FILE STATE_DIR "/no_auto_connect"   /* kill switch: create the file to turn it off */
 #define HB_LW_MS 25000          /* listen window: full reads, no paging, while a page is open */
 #define HB_LW_REARM_MS 60000    /* a new window earliest this long after the last one ended */
@@ -243,7 +244,7 @@ static int connect_and_probe(hci_t hci, headset_ini *ini, btlink **linkp,
             /* Our page was answered but authentication did not finish; btlink
              * closed that ACL. Not 0x0b: nothing else holds the headset. */
             log_line("select: the headset answered but authentication did not finish");
-        } else if (btlink_last_connect_fail() == 0x04 && !connect_abort(ini->addr)) {
+        } else if (btlink_last_connect_fail() == 0x04 && !g_bg_page && !connect_abort(ini->addr)) {
             /* Page timeout: the device may connect in on power-up. Listen
              * for its own request during this Connect only. */
             log_line("select: page timeout — listening briefly for the device to connect in");
@@ -4425,13 +4426,16 @@ int main(void)
                     CTL_LOCK(&g_ctl);
                     seen = g_ctl.page_seen_ms;
                     CTL_UNLOCK(&g_ctl);
-                    if (away_page_until && now_ms() < away_page_until && ini.ok && !paused &&
-                        seen && seen != last_page_seen && now_ms() - seen < HB_LW_SEEN_MS) {
+                    if (seen && seen != last_page_seen) {
+                        long gap = last_page_seen ? (seen - last_page_seen) : HB_LW_SEEN_MS;
                         last_page_seen = seen;
-                        next_auto = now_ms();
-                        if (g_bg_pages > 0) g_bg_pages--; /* don't burn the budget on a kick */
-                        if (!hb_auto_page_ok(g_bg_pages)) g_bg_pages = 0;
-                        log_line("case: page open, kick page for headset");
+                        if (away_page_until && now_ms() < away_page_until && ini.ok && !paused &&
+                            gap >= HB_LW_SEEN_MS && now_ms() - seen < HB_LW_SEEN_MS) {
+                            next_auto = now_ms();
+                            if (g_bg_pages > 0) g_bg_pages--; /* don't burn the budget on a kick */
+                            if (!hb_auto_page_ok(g_bg_pages)) g_bg_pages = 0;
+                            log_line("case: page reopened, kick page for headset");
+                        }
                     }
                 }
                 {
@@ -4544,7 +4548,7 @@ int main(void)
                     g_user_connect = 0;
                     btlink_page_scan_hold(hci, 0);
                     g_bg_page = 1;
-                    got = try_saved(hci, &ini, &back, &bpsm, HB_PAGE_MS);
+                    got = try_saved(hci, &ini, &back, &bpsm, HB_BG_PAGE_MS);
                     g_bg_page = 0;
                     (void)woke_up();              /* the page blocked up to 5 s */
                     g_bg_pages++;
@@ -4565,7 +4569,7 @@ int main(void)
                     if (away_page_until && now_ms() < away_page_until) {
                         /* Case reopen: page every ~3 s, reset budget if empty. */
                         if (!hb_auto_page_ok(g_bg_pages)) g_bg_pages = 0;
-                        next_auto = now_ms() + 3000;
+                        next_auto = now_ms() + 4500;
                     } else {
                         next_auto = now_ms() + hb_auto_gap_ms(g_bg_pages);   /* backoff after this attempt */
                     }
