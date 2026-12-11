@@ -2977,7 +2977,10 @@ stream_setup:
                 /* leave req_adapter set so the outer loop reopens the controller */
                 CTL_UNLOCK(&g_ctl);
                 note_event(ad ? "Switching Bluetooth adapter" : "Connection reset");
-                btlink_disconnect(link);   /* our handle only */
+                /* No btlink_disconnect here: done: closes AVDTP first (AV_CLOSE),
+                 * then L2CAP and our ACL, like the Disconnect button. Cutting
+                 * the link first skipped AV_CLOSE, and some headsets took that
+                 * as a drop and kept calling the old adapter. */
                 set_why("off");
                 rc = RUN_AWAY;
                 break;
