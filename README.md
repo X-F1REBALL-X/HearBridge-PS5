@@ -33,6 +33,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 - Optional **ESP32-S3** board that shows up on the PS5 as USB headphones, so Tempest 3D Audio can turn on while HearBridge still sends the sound to your real Bluetooth headset.
 - Side menu (Home, Headsets, Sound & games, Connection, Backup) that fits the TV with no scrolling, plus a phone layout with a bottom menu.
 - Game profiles, battery percent, night mode and one-tap headset switching.
+- Auto-reconnect on startup with a USB Bluetooth adapter, plus device renaming from the web UI.
 
 ## Install
 
@@ -116,6 +117,8 @@ USB Bluetooth adapter path and Realtek ROM uploader by [jamesst20](https://githu
 Realtek detection by chip identity by [jamesst20](https://github.com/jamesst20) ([#51](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/51))
 
 SBC build fix for newer compilers by [keravyn-ops](https://github.com/keravyn-ops) ([#47](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/47))
+
+Deferred log rotation, saved device renaming, and USB startup auto-reconnect by [nicolasjweber](https://github.com/nicolasjweber) ([#64](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/64), [#65](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/65), [#66](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/66))
 
 Bundled RTL8761BU firmware blobs are from the
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
