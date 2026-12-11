@@ -56,6 +56,11 @@ enum {
 #define CFG_OPT_MAX    16
 #define HFP_CLOSE_WAIT_MS 600     /* our RFCOMM close: both UAs */
 #define DISC_RSP_WAIT_MS  1000    /* L2CAP DISC_RSPs before the HCI Disconnect */
+/* Once our ACL is up, authentication + encryption get this long of their
+ * own, whatever was left of the caller's page timeout: a headset that
+ * answered a 5 s page after 4.2 s was cut off 0.8 s later, 46 ms before
+ * its Authentication Requested (adapter switch log, 1.4.5). */
+#define AUTH_BUDGET_MS    10000
 
 typedef enum { CH_CLOSED = 0, CH_CONNECTING, CH_CONFIG, CH_OPEN } chan_state;
 
@@ -2107,6 +2112,7 @@ static int connect_paged(btlink *l, const unsigned char addr[6],
 {
     unsigned char p[16];
     long t0, deadline;
+    int budget_set = 0;
 
     if (!l || !addr) return 0;
     memcpy(l->addr, addr, 6);
@@ -2194,6 +2200,16 @@ static int connect_paged(btlink *l, const unsigned char addr[6],
 
     while (now_ms() < deadline) {
         if (btlink_pump(l, 40) < 0) { page_gone(l); return 0; }
+
+        if (l->connected && !budget_set) {
+            /* The page is answered: from here the clock is auth/encrypt's. */
+            budget_set = 1;
+            if (l->t_conn + AUTH_BUDGET_MS > deadline) {
+                log_line("btlink: ACL up after %ld ms, %d ms for authentication and encryption",
+                         l->t_conn - t0, AUTH_BUDGET_MS);
+                deadline = l->t_conn + AUTH_BUDGET_MS;
+            }
+        }
 
         /* After 0x0b: drop known handles, wait Disc Complete, settle, retry
          * CREATE once (max 2 attempts total). Never infinite errno-5 loop. */

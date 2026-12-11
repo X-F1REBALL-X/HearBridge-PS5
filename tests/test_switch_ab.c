@@ -33,6 +33,26 @@ static void push(const unsigned char *e, int n)
     if (swallow_disc && e[0] == 0x05) return;
     memcpy(evq[evt % 64], e, (size_t)n); evlen[evt % 64] = n; evt++;
 }
+/* Events that come later, like a headset that answers a page after 4.2 s. */
+static struct { long at; unsigned char e[16]; int n; } later[8];
+static int nlater;
+static long cc_delay, auth_delay;   /* ms; 0 = answer at once, <0 = never */
+static void push_at(long at, const unsigned char *e, int n)
+{
+    if (nlater < 8) { later[nlater].at = at; memcpy(later[nlater].e, e, (size_t)n); later[nlater].n = n; nlater++; }
+}
+static void release_due(void)
+{
+    int i = 0;
+    while (i < nlater) {
+        if (now_ms() >= later[i].at) {
+            unsigned char e[16]; int n = later[i].n;
+            memcpy(e, later[i].e, (size_t)n);
+            later[i] = later[--nlater];
+            push(e, n);
+        } else i++;
+    }
+}
 static void cstatus(unsigned op) { unsigned char e[6] = { 0x0F, 4, 0, 1, (unsigned char)op, (unsigned char)(op >> 8) }; push(e, 6); }
 static void ccomplete(unsigned op) { unsigned char e[6] = { 0x0E, 4, 1, (unsigned char)op, (unsigned char)(op >> 8), 0 }; push(e, 6); }
 
@@ -43,10 +63,13 @@ static int f_cmd(void *s, unsigned op, const void *a, int n)
     if (nops < 256) { ops[nops] = op; memset(opargs[nops], 0, 16); if (n > 0) memcpy(opargs[nops], p, (size_t)(n > 16 ? 16 : n)); nops++; }
     if (op == 0x0405) {                                  /* Create Connection */
         unsigned char e[13] = { 0x03, 11, 0, (unsigned char)next_handle, 0 };
-        cstatus(op); memcpy(e + 5, p, 6); e[11] = 1; e[12] = 0; push(e, 13); next_handle++;
+        cstatus(op); memcpy(e + 5, p, 6); e[11] = 1; e[12] = 0;
+        if (cc_delay > 0) push_at(now_ms() + cc_delay, e, 13); else if (!cc_delay) push(e, 13);
+        next_handle++;
     } else if (op == 0x0411) {                           /* Authentication Requested */
         unsigned char e[5] = { 0x06, 3, 0, p[0], p[1] };
-        cstatus(op); push(e, 5);
+        cstatus(op);
+        if (auth_delay > 0) push_at(now_ms() + auth_delay, e, 5); else if (!auth_delay) push(e, 5);
     } else if (op == 0x0413) {                           /* Set Connection Encryption */
         unsigned char e[6] = { 0x08, 4, 0, p[0], p[1], 1 };
         cstatus(op); push(e, 6);
@@ -81,7 +104,7 @@ static int f_event(void *s, unsigned char *d, int cap)
 }
 static int f_acl(void *s, unsigned char *d, int cap) { (void)s; (void)d; (void)cap; return 0; }
 static int real_pump;             /* block like the USB transport when idle */
-static int f_pump(void *s, int ms) { (void)s; if (real_pump && evh == evt && ms > 0) usleep((useconds_t)ms * 1000); return evh != evt; }
+static int f_pump(void *s, int ms) { (void)s; release_due(); if ((real_pump || nlater) && evh == evt && ms > 0) usleep((useconds_t)(ms > 10 ? 10 : ms) * 1000); release_due(); return evh != evt; }
 
 /* A page command written cmd_at: the abort hook (main's connect_abort) says stop. */
 static long cmd_at;
@@ -256,6 +279,21 @@ int main(void)
         btlink_abort_connect = NULL;
         real_pump = 0;
         alarm(0);
+    }
+    {
+        /* Adapter switch log (1.4.5): the headset answered a 5 s page after
+         * 4.2 s; authentication must still get its time, not the 0.8 s left. */
+        unsigned char C[6] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
+        btlink *c = btlink_create(hci, 1021, 7);
+        long t;
+        cc_delay = 4200; auth_delay = 300;
+        t = now_ms();
+        CHECK(btlink_connect(c, C, 1, 0, key, 4, nm, sizeof nm, 5000) && btlink_is_up(c),
+              "slow page answer (4.2 s of 5 s): authentication still gets its time");
+        CHECK(now_ms() - t < 6500, "slow page answer: done right after authentication");
+        btlink_disconnect(c);
+        btlink_destroy(c);
+        cc_delay = auth_delay = 0;
     }
     printf(fails ? "FAILED (%d)\n" : "ALL OK (0 failures)\n", fails);
     return fails != 0;
