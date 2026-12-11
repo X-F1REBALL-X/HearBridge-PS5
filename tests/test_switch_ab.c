@@ -295,6 +295,20 @@ int main(void)
         btlink_destroy(c);
         cc_delay = auth_delay = 0;
     }
+    {
+        /* Our page answered, authentication never: a failure of its own
+         * (not 0 / 0x0b, which select read as "the console holds it"),
+         * and our ACL is closed. */
+        unsigned char D[6] = { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26 };
+        btlink *d = btlink_create(hci, 1021, 7);
+        int from = nops;
+        cc_delay = 100; auth_delay = -1;
+        CHECK(!btlink_connect(d, D, 1, 0, key, 4, nm, sizeof nm, 1000), "no authentication: connect fails");
+        CHECK(btlink_last_connect_fail() == BTLINK_FAIL_OWN_LINK, "no authentication: own-link failure, not 0 / 0x0b");
+        CHECK(count_op(from, 0x0406) >= 1 && !btlink_is_up(d), "no authentication: our ACL is closed");
+        btlink_destroy(d);
+        cc_delay = auth_delay = 0;
+    }
     printf(fails ? "FAILED (%d)\n" : "ALL OK (0 failures)\n", fails);
     return fails != 0;
 }

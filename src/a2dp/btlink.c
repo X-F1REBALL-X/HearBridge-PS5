@@ -60,7 +60,9 @@ enum {
  * own, whatever was left of the caller's page timeout: a headset that
  * answered a 5 s page after 4.2 s was cut off 0.8 s later, 46 ms before
  * its Authentication Requested (adapter switch log, 1.4.5). */
+#ifndef AUTH_BUDGET_MS
 #define AUTH_BUDGET_MS    10000
+#endif
 
 typedef enum { CH_CLOSED = 0, CH_CONNECTING, CH_CONFIG, CH_OPEN } chan_state;
 
@@ -2105,6 +2107,20 @@ static void page_gone(btlink *l)
     if (l && !l->connected && g_paging) cancel_our_page(l);
 }
 
+/* Our own page was answered (our ACL is up) but authentication or
+ * encryption never finished. Say so (BTLINK_FAIL_OWN_LINK, not 0, which
+ * callers read like 0x0b "held elsewhere") and close that ACL: it is ours,
+ * and left up it blocks the next page. */
+static void own_link_failed(btlink *l)
+{
+    unsigned h = l->handle & 0x0FFF;
+    g_connect_fail = BTLINK_FAIL_OWN_LINK;
+    log_line("btlink: our ACL %#05x is up but not encrypted - closing it", h);
+    if (h) (void)disconnect_handle(l, h, 1500);
+    l->connected = 0;
+    if (g_last_acl_handle == h) g_last_acl_handle = 0;
+}
+
 static int connect_paged(btlink *l, const unsigned char addr[6],
                          unsigned char psrm, unsigned clock_offset,
                          const unsigned char *link_key, unsigned char key_type,
@@ -2299,6 +2315,7 @@ static int connect_paged(btlink *l, const unsigned char addr[6],
         }
         if (l->connected && now_ms() - l->t_conn > 25000) {
             log_line("btlink: auth/encrypt timeout");
+            own_link_failed(l);
             return 0;
         }
     }
@@ -2306,6 +2323,8 @@ static int connect_paged(btlink *l, const unsigned char addr[6],
     if (!l->connected) {
         cancel_our_page(l);
         g_connect_fail = 0x04;
+    } else {
+        own_link_failed(l);
     }
     return 0;
 }

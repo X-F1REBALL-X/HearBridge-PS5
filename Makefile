@@ -160,7 +160,7 @@ test-rejoin:
 
 test-switch:
 	@mkdir -p $(BUILD)/host
-	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -Isrc -Isrc/bt -Isrc/a2dp tests/test_switch_ab.c src/bt/blocklist.c src/bt/connreq.c src/a2dp/btlink.c src/bt/acl_track.c src/a2dp/acl_pool.c src/a2dp/avrcp.c src/a2dp/hfp.c src/a2dp/sdp_server.c src/bt/hci_cmd.c src/util.c -o $(BUILD)/host/test_switch_ab
+	cc -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -DAUTH_BUDGET_MS=1500 -Isrc -Isrc/bt -Isrc/a2dp tests/test_switch_ab.c src/bt/blocklist.c src/bt/connreq.c src/a2dp/btlink.c src/bt/acl_track.c src/a2dp/acl_pool.c src/a2dp/avrcp.c src/a2dp/hfp.c src/a2dp/sdp_server.c src/bt/hci_cmd.c src/util.c -o $(BUILD)/host/test_switch_ab
 	$(BUILD)/host/test_switch_ab
 
 # L2CAP config pacing on a slow (MediaTek) and a quick (Marvell) link.

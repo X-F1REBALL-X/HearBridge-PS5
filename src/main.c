@@ -239,7 +239,11 @@ static int connect_and_probe(hci_t hci, headset_ini *ini, btlink **linkp,
     if (!btlink_connect(link, ini->addr, 0x01, 0, ini->link_key, ini->key_type,
                         ini->name, (int)sizeof ini->name, timeout_ms)) {
         int ok = 0;
-        if (btlink_last_connect_fail() == 0x04 && !connect_abort(ini->addr)) {
+        if (btlink_last_connect_fail() == BTLINK_FAIL_OWN_LINK) {
+            /* Our page was answered but authentication did not finish; btlink
+             * closed that ACL. Not 0x0b: nothing else holds the headset. */
+            log_line("select: the headset answered but authentication did not finish");
+        } else if (btlink_last_connect_fail() == 0x04 && !connect_abort(ini->addr)) {
             /* Page timeout: the device may connect in on power-up. Listen
              * for its own request during this Connect only. */
             log_line("select: page timeout — listening briefly for the device to connect in");
@@ -261,6 +265,11 @@ static int connect_and_probe(hci_t hci, headset_ini *ini, btlink **linkp,
                 if (age >= 0 && age < ACL_REQ_PENDING_MS) {
                     log_line("select: it is calling us (%ld ms ago) - accepting that instead", age);
                     ok = accept_one(link, ini, 2000);
+                } else if (hci_usb_is_external()) {
+                    /* A USB adapter is ours alone: no console stack can hold
+                     * the headset on it, so a handle seen here would be our
+                     * own. Do not close it as "the console's". */
+                    log_line("select: held elsewhere (USB adapter, no console stack on it)");
                 } else {
                     /* Held elsewhere: most likely the console's own stack
                      * took it. Its Connection Complete may still be on its
@@ -931,6 +940,7 @@ static const char *conn_fail_label(int r)
     if (r == -1) return "not-a2dp-sink";
     if (btlink_last_connect_fail() == 0x04) return "page-timeout";
     if (btlink_last_connect_fail() == 0x0B) return "link-held-elsewhere";
+    if (btlink_last_connect_fail() == BTLINK_FAIL_OWN_LINK) return "auth-timeout";
     return "connect-failed";
 }
 static void set_why(const char *key);
@@ -1374,8 +1384,9 @@ static int try_saved(hci_t hci, headset_ini *ini, btlink **linkp, unsigned *psm,
         return 0;
     }
     /* 0x0b with no link of ours and not one we left a moment ago: another
-     * host (the console's own stack) holds it. */
-    held_elsewhere = btlink_last_connect_fail() == 0x0B && !acl_track_handle(ini->addr) &&
+     * host (the console's own stack) holds it. Never on a USB adapter: it is
+     * ours alone, the console's stack is not on it. */
+    held_elsewhere = btlink_last_connect_fail() == 0x0B && !hci_usb_is_external() && !acl_track_handle(ini->addr) &&
                      !hb_dropped_recent(&g_dropped, ini->addr, now_ms(), HB_DROPPED_PAGE_MS);
     if (g_user_connect) {
         const char *nm = ini->name[0] ? ini->name : "headset";
@@ -1387,6 +1398,7 @@ static int try_saved(hci_t hci, headset_ini *ini, btlink **linkp, unsigned *psm,
             note_event("%s is connected to the PS5 itself", nm);
             note_event("Turn %s off and on, then press Connect", nm);
         } else if (f == 0x0B) note_event("%s is busy. Try again in a few seconds", nm);
+        else if (f == BTLINK_FAIL_OWN_LINK) note_event("%s answered but did not finish connecting. Press Connect again", nm);
         else note_event("Could not connect to %s", nm);
     }
     if (btlink_last_connect_fail() == 0x04) set_why("timeout");

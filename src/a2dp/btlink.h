@@ -45,6 +45,10 @@ int  btlink_own_acl_pending(void);
 /* HCI status of the last failed btlink_connect page (0x04 = page timeout),
  * 0 when it failed for another reason (auth, transport, 0x0b). */
 int  btlink_last_connect_fail(void);
+/* btlink_last_connect_fail(): our page was answered, our ACL came up, but
+ * authentication / encryption did not finish in time (that ACL is closed).
+ * Not an HCI status, so never confused with 0x0b. */
+#define BTLINK_FAIL_OWN_LINK 0x100
 /* HCI reason of the last drop of a link this app owned (0x13 case / remote
  * user, 0x08 supervision timeout). 0 if none yet. */
 int  btlink_last_disc_reason(void);
