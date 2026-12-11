@@ -43,6 +43,15 @@ static int post(hb_ctl *c, const char *path)
     return http_handle(c, req, (int)strlen(req), out, (int)sizeof out);
 }
 
+static int post_body(hb_ctl *c, const char *path, const char *body)
+{
+    char req[640];
+    size_t bl = body ? strlen(body) : 0;
+    snprintf(req, sizeof req, "POST %s HTTP/1.1\r\nHost: ps5\r\nContent-Length: %zu\r\n"
+             "x-hb-token: %s\r\n\r\n%s", path, bl, c->token, body ? body : "");
+    return http_handle(c, req, (int)strlen(req), out, (int)sizeof out);
+}
+
 static const unsigned char *find(const unsigned char *h, int hn, const unsigned char *n, int nn)
 {
     int i;
@@ -922,6 +931,37 @@ int main(int argc, char **argv)
     get(&c, "/font.woff2");
     CHECK(!strncmp(out, "HTTP/1.1 200", 12) && strstr(out, "font/woff2") && strstr(out, "max-age=604800") &&
           strstr(out, "\r\n\r\nwOF2"), "font: /font.woff2 served from the payload, cached");
+    {
+        char req[256];
+        c.req_rename = 0;
+        post(&c, "/api/rename?addr=AA:BB:CC:DD:EE:FF&name=AirPods%20Pro");
+        CHECK(!strncmp(out, "HTTP/1.1 200", 12) && c.req_rename == 1 &&
+              c.req_rename_addr[5] == 0xAA && c.req_rename_addr[0] == 0xFF &&
+              !strcmp(c.req_rename_name, "AirPods Pro"),
+              "rename: query addr + percent-decoded name queued in wire order");
+        c.req_rename = 0;
+        post(&c, "/api/rename?addr=AA%3ABB%3ACC%3ADD%3AEE%3AFF&name=AirPods");
+        CHECK(!strncmp(out, "HTTP/1.1 200", 12) && c.req_rename == 1 &&
+              c.req_rename_addr[5] == 0xAA && c.req_rename_addr[0] == 0xFF &&
+              !strcmp(c.req_rename_name, "AirPods"),
+              "rename: percent-encoded colons in addr decoded properly");
+        c.req_rename = 0;
+        post_body(&c, "/api/rename?addr=11:22:33:44:55:66", "  Caf\xc3\xa9 Pods  ");
+        CHECK(!strncmp(out, "HTTP/1.1 200", 12) && c.req_rename == 1 &&
+              c.req_rename_addr[5] == 0x11 && c.req_rename_addr[0] == 0x66 &&
+              !strcmp(c.req_rename_name, "Caf\xc3\xa9 Pods"),
+              "rename: POST body UTF-8 trimmed and queued");
+        c.req_rename = 0;
+        post_body(&c, "/api/rename?addr=11:22:33:44:55:66", "   \n\t ");
+        CHECK(!strncmp(out, "HTTP/1.1 400", 12) && c.req_rename == 0, "rename: blank name -> 400");
+        post(&c, "/api/rename?addr=11:22:33:44:55&name=Ok");
+        CHECK(!strncmp(out, "HTTP/1.1 400", 12) && c.req_rename == 0, "rename: bad addr -> 400");
+        get(&c, "/api/rename?addr=11:22:33:44:55:66&name=Ok");
+        CHECK(!strncmp(out, "HTTP/1.1 405", 12), "rename: GET -> 405");
+        snprintf(req, sizeof req, "POST /api/rename?addr=11:22:33:44:55:66&name=Ok HTTP/1.1\r\nHost: ps5\r\nContent-Length: 0\r\n\r\n");
+        http_handle(&c, req, (int)strlen(req), out, (int)sizeof out);
+        CHECK(!strncmp(out, "HTTP/1.1 403", 12) && c.req_rename == 0, "rename: missing token -> 403");
+    }
     printf("%s (%d failures)\n", fails ? "FAILED" : "ALL OK", fails);
     return fails ? 1 : 0;
 }

@@ -265,7 +265,10 @@
       "boostWarn": "Above 150% the limiter works hard: loud scenes can sound flat or distorted.",
       "fmtTip": "SBC settings. Bitpool: quality, higher is better. Frames/packet: SBC frames in one Bluetooth packet.",
       "avrcpTip": "Remote control link: headset volume and buttons.",
-      "bkTooBig": "This file is too big to be a HearBridge backup (64 KB max)."
+      "bkTooBig": "This file is too big to be a HearBridge backup (64 KB max).",
+      "rename": "Rename",
+      "save": "Save",
+      "cancel": "Cancel"
     },
     "ar": {
       "language": "اللغة",
@@ -480,7 +483,10 @@
       "boostWarn": "فوق 150% يعمل المحدّد بقوة: قد تبدو المشاهد الصاخبة مسطّحة أو مشوّهة.",
       "fmtTip": "إعدادات SBC. Bitpool: الجودة، الأعلى أفضل. Frames/packet: عدد إطارات SBC في حزمة Bluetooth واحدة.",
       "avrcpTip": "وصلة التحكم عن بُعد: صوت السماعة وأزرارها.",
-      "bkTooBig": "هذا الملف أكبر من أن يكون نسخة احتياطية لـ HearBridge (الحد 64 كيلوبايت)."
+      "bkTooBig": "هذا الملف أكبر من أن يكون نسخة احتياطية لـ HearBridge (الحد 64 كيلوبايت).",
+      "rename": "إعادة تسمية",
+      "save": "حفظ",
+      "cancel": "إلغاء"
     },
     "es": {
       "language": "Idioma",
@@ -695,7 +701,10 @@
       "boostWarn": "Por encima del 150% el limitador trabaja mucho: las escenas fuertes pueden sonar planas o distorsionadas.",
       "fmtTip": "Ajustes SBC. Bitpool: calidad, más alto es mejor. Frames/packet: tramas SBC por paquete Bluetooth.",
       "avrcpTip": "Enlace de control remoto: volumen y botones del auricular.",
-      "bkTooBig": "Este archivo es demasiado grande para ser una copia de HearBridge (máx. 64 KB)."
+      "bkTooBig": "Este archivo es demasiado grande para ser una copia de HearBridge (máx. 64 KB).",
+      "rename": "Renombrar",
+      "save": "Guardar",
+      "cancel": "Cancelar"
     },
     "fr": {
       "language": "Langue",
@@ -910,7 +919,10 @@
       "boostWarn": "Au-delà de 150 % le limiteur travaille fort : les scènes bruyantes peuvent sembler plates ou saturées.",
       "fmtTip": "Réglages SBC. Bitpool : qualité, plus haut est mieux. Frames/packet : trames SBC par paquet Bluetooth.",
       "avrcpTip": "Lien de télécommande : volume et boutons du casque.",
-      "bkTooBig": "Ce fichier est trop gros pour être une sauvegarde HearBridge (64 Ko max)."
+      "bkTooBig": "Ce fichier est trop gros pour être une sauvegarde HearBridge (64 Ko max).",
+      "rename": "Renommer",
+      "save": "Enregistrer",
+      "cancel": "Annuler"
     },
     "de": {
       "language": "Sprache",
@@ -1125,7 +1137,10 @@
       "boostWarn": "Über 150 % arbeitet der Limiter stark: laute Szenen können flach oder verzerrt klingen.",
       "fmtTip": "SBC-Einstellungen. Bitpool: Qualität, höher ist besser. Frames/packet: SBC-Frames pro Bluetooth-Paket.",
       "avrcpTip": "Fernbedienungs-Verbindung: Kopfhörer-Lautstärke und Tasten.",
-      "bkTooBig": "Diese Datei ist zu groß für eine HearBridge-Sicherung (max. 64 KB)."
+      "bkTooBig": "Diese Datei ist zu groß für eine HearBridge-Sicherung (max. 64 KB).",
+      "rename": "Umbenennen",
+      "save": "Speichern",
+      "cancel": "Abbrechen"
     },
     "pt": {
       "language": "Idioma",
@@ -1340,7 +1355,10 @@
       "boostWarn": "Acima de 150% o limitador trabalha muito: cenas altas podem soar achatadas ou distorcidas.",
       "fmtTip": "Ajustes SBC. Bitpool: qualidade, maior é melhor. Frames/packet: quadros SBC por pacote Bluetooth.",
       "avrcpTip": "Ligação de controle remoto: volume e botões do fone.",
-      "bkTooBig": "Este arquivo é grande demais para ser um backup do HearBridge (máx. 64 KB)."
+      "bkTooBig": "Este arquivo é grande demais para ser um backup do HearBridge (máx. 64 KB).",
+      "rename": "Renomear",
+      "save": "Salvar",
+      "cancel": "Cancelar"
     },
     "ru": {
       "language": "Язык",
@@ -1555,7 +1573,10 @@
       "boostWarn": "Выше 150% ограничитель работает в полную силу: громкие сцены могут звучать плоско или с искажениями.",
       "fmtTip": "Настройки SBC. Bitpool: качество, больше лучше. Frames/packet: кадров SBC в одном пакете Bluetooth.",
       "avrcpTip": "Канал пульта: громкость и кнопки наушников.",
-      "bkTooBig": "Файл слишком большой для резервной копии HearBridge (не больше 64 КБ)."
+      "bkTooBig": "Файл слишком большой для резервной копии HearBridge (не больше 64 КБ).",
+      "rename": "Переименовать",
+      "save": "Сохранить",
+      "cancel": "Отмена"
     },
     "ja": {
       "language": "言語",
@@ -1770,7 +1791,10 @@
       "boostWarn": "150%を超えるとリミッターが強く働き、大きな音の場面が平坦になったり歪んだりすることがあります。",
       "fmtTip": "SBCの設定。Bitpool：音質、高いほど良い。Frames/packet：Bluetoothパケット1つあたりのSBCフレーム数。",
       "avrcpTip": "リモコン接続：ヘッドホンの音量とボタン。",
-      "bkTooBig": "このファイルはHearBridgeのバックアップとしては大きすぎます（最大64 KB）。"
+      "bkTooBig": "このファイルはHearBridgeのバックアップとしては大きすぎます（最大64 KB）。",
+      "rename": "名前を変更",
+      "save": "保存",
+      "cancel": "キャンセル"
     },
     "zh": {
       "language": "语言",
@@ -1985,7 +2009,10 @@
       "boostWarn": "超过 150% 时限幅器会大幅工作：响亮的场景可能听起来发闷或失真。",
       "fmtTip": "SBC 设置。Bitpool：音质，越高越好。Frames/packet：每个蓝牙数据包中的 SBC 帧数。",
       "avrcpTip": "遥控链接：耳机音量和按键。",
-      "bkTooBig": "此文件太大，不是 HearBridge 备份（最大 64 KB）。"
+      "bkTooBig": "此文件太大，不是 HearBridge 备份（最大 64 KB）。",
+      "rename": "重命名",
+      "save": "保存",
+      "cancel": "取消"
     },
     "it": {
       "language": "Lingua",
@@ -2200,7 +2227,10 @@
       "boostWarn": "Oltre il 150% il limitatore lavora molto: le scene forti possono suonare piatte o distorte.",
       "fmtTip": "Impostazioni SBC. Bitpool: qualità, più alto è meglio. Frames/packet: frame SBC per pacchetto Bluetooth.",
       "avrcpTip": "Collegamento telecomando: volume e tasti delle cuffie.",
-      "bkTooBig": "Questo file è troppo grande per essere un backup di HearBridge (max 64 KB)."
+      "bkTooBig": "Questo file è troppo grande per essere un backup di HearBridge (max 64 KB).",
+      "rename": "Rinomina",
+      "save": "Salva",
+      "cancel": "Annulla"
     }
   }
 }

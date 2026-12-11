@@ -2209,12 +2209,59 @@ static void reload_settings(headset_ini *ini)
     log_line("restore: settings reloaded (%d saved headset(s))", g_npaired);
 }
 
+/* Forward-declared above bg_tick; defined near the stream helpers. */
+static void note_event(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* Apply a pending device rename from the web page without interrupting
+ * streaming or scans. */
+static void apply_rename(headset_ini *ini)
+{
+    unsigned char addr[6];
+    char name[64], astr[18];
+    int req, i;
+    CTL_LOCK(&g_ctl);
+    req = g_ctl.req_rename;
+    if (req) {
+        memcpy(addr, g_ctl.req_rename_addr, 6);
+        snprintf(name, sizeof name, "%s", g_ctl.req_rename_name);
+        g_ctl.req_rename = 0;
+    }
+    CTL_UNLOCK(&g_ctl);
+    if (!req) return;
+    if (!paired_rename(g_paired, g_npaired, addr, name)) {
+        log_line("saved: rename ignored (unknown device or empty name)");
+        return;
+    }
+    i = paired_find(g_paired, g_npaired, addr);
+    if (!paired_save(PAIRED_INI, g_paired, g_npaired))
+        log_line("saved: cannot write %s", PAIRED_INI);
+    if (ini && ini->ok && !memcmp(ini->addr, addr, 6)) {
+        snprintf(ini->name, sizeof ini->name, "%s", g_paired[i].name);
+        if (!headset_ini_save(ini)) log_line("saved: cannot write headset.ini");
+        CTL_LOCK(&g_ctl);
+        snprintf(g_ctl.device, sizeof g_ctl.device, "%s", ini->name);
+        if (g_stream_up)
+            snprintf(g_ctl.detail, sizeof g_ctl.detail, "connected %s", ini->name);
+        games_publish_locked();
+        CTL_UNLOCK(&g_ctl);
+    } else {
+        CTL_LOCK(&g_ctl);
+        games_publish_locked();
+        CTL_UNLOCK(&g_ctl);
+    }
+    publish_saved(g_stream_up ? ini : (ini && ini->ok ? ini : NULL));
+    paired_addr_text(addr, astr);
+    log_line("saved: renamed %s to \"%s\"", astr, g_paired[i].name);
+    note_event("Renamed to %s", g_paired[i].name);
+}
+
 /* Game profile and restore checks for the loops that wait (idle, scan
  * list, rejoin), at most once a second. */
 static void bg_tick(headset_ini *ini)
 {
     static long last;
     long now = now_ms();
+    apply_rename(ini);
     if (now - last < 1000) return;
     last = now;
     reload_settings(ini);
@@ -2868,7 +2915,7 @@ stream_setup:
 
         /* Web requests + headset volume (cheap; under the lock). */
         {
-            int v;
+            int v, do_rename;
             btlink_avrcp_key_flush(link);         /* earbud / volume keys reach the headset */
             v = btlink_avrcp_volume(link, &changed);
             avst = btlink_avrcp_state(link);
@@ -2946,7 +2993,9 @@ stream_setup:
             g_ctl.avrcp = avst;
             g_ctl.hs_moves = btlink_avrcp_headset_moves(link);
             btlink_avrcp_seek_volume(link, g_ctl.key_vol);
+            do_rename = g_ctl.req_rename;
             CTL_UNLOCK(&g_ctl);
+            if (do_rename) apply_rename(ini);
             if (changed) {
                 log_line("stream: headset volume %d/127 -> gain", v);
                 /* Moved on the headset itself: next time it starts there too

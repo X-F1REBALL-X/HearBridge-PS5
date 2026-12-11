@@ -109,6 +109,20 @@ int paired_drop(headset_ini *list, int *n, const unsigned char addr[6])
     return 1;
 }
 
+int paired_rename(headset_ini *list, int n, const unsigned char addr[6], const char *name)
+{
+    int i = paired_find(list, n, addr);
+    char clean[HEADSET_NAME_MAX];
+    const char *p;
+    if (i < 0 || !name) return 0;
+    hb_utf8_copy(clean, sizeof clean, name, strlen(name));
+    p = clean;
+    while (*p == ' ') p++;
+    if (!*p) return 0;
+    snprintf(list[i].name, sizeof list[i].name, "%s", p);
+    return 1;
+}
+
 void paired_put(headset_ini *list, int *n, int max, const headset_ini *d)
 {
     headset_ini copy = *d;
