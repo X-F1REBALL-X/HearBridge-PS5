@@ -13,6 +13,7 @@
 static FILE *log_fp;
 static char log_path[256];        /* the open file, for rotation */
 static long log_bytes;            /* its size so far */
+static int log_defer;             /* defer rotation while streaming audio */
 static volatile int file_lock;    /* log_line runs on several threads */
 
 /* Last lines kept in memory so /api/diag can show them without file access. */
@@ -59,6 +60,22 @@ static void rotate(const char *path)
     (void)rename(path, old);
 }
 
+/* Caller holds file_lock and log_fp != NULL && log_path[0] != 0. */
+static void rotate_locked(long t)
+{
+    FILE *f;
+    fclose(log_fp);
+    rotate(log_path);
+    f = fopen(log_path, "a");
+    log_fp = f;
+    log_bytes = 0;
+    if (f) {
+        fprintf(f, "[%ld.%03ld] log: passed %ld KB, the earlier part is in %.200s.1\n",
+                t / 1000, t % 1000, HB_LOG_MAX_BYTES / 1024, log_path);
+        fflush(f);
+    }
+}
+
 int log_open(const char *path)
 {
     FILE *f;
@@ -92,6 +109,17 @@ void log_close(void)
     log_fp = NULL;
     log_path[0] = 0;
     log_bytes = 0;
+    log_defer = 0;
+    __sync_lock_release(&file_lock);
+}
+
+void log_defer_rotate(int defer)
+{
+    long t = defer ? 0 : now_ms();
+    while (__sync_lock_test_and_set(&file_lock, 1)) { }
+    log_defer = defer ? 1 : 0;
+    if (!log_defer && log_fp && log_path[0] && log_bytes >= HB_LOG_MAX_BYTES)
+        rotate_locked(t);
     __sync_lock_release(&file_lock);
 }
 
@@ -132,20 +160,8 @@ void log_line(const char *fmt, ...)
     fflush(dst);
     if (log_fp) {
         log_bytes += w;
-        if (log_bytes >= HB_LOG_MAX_BYTES && log_path[0]) {
-            /* Running long: start a new file, keep this one as .1. */
-            FILE *f;
-            fclose(log_fp);
-            rotate(log_path);
-            f = fopen(log_path, "a");
-            log_fp = f;
-            log_bytes = 0;
-            if (f) {
-                fprintf(f, "[%ld.%03ld] log: passed %ld KB, the earlier part is in %.200s.1\n",
-                        t / 1000, t % 1000, HB_LOG_MAX_BYTES / 1024, log_path);
-                fflush(f);
-            }
-        }
+        if (!log_defer && log_bytes >= HB_LOG_MAX_BYTES && log_path[0])
+            rotate_locked(t);
     }
     __sync_lock_release(&file_lock);
     tail_add(line, (size_t)w);

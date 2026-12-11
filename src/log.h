@@ -22,6 +22,11 @@ int  log_open(const char *file);
 int  log_file_tail(const char *path, char *out, int cap);
 void log_close(void);
 
+/* Defer size-based rotation while streaming so unlink/rename never stalls
+ * the real-time audio loop. Turning defer off rotates immediately if the
+ * log already passed HB_LOG_MAX_BYTES. */
+void log_defer_rotate(int defer);
+
 /* The last few KB of log lines (kept in memory), oldest first, whole lines.
  * Returns the length written; out is always NUL-terminated when cap > 0. */
 int  log_tail(char *out, size_t cap);

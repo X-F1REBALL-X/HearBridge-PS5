@@ -2754,6 +2754,7 @@ stream_setup:
     memcpy(g_stream_addr, ini->addr, 6);
     g_switch_req = 0;
     g_stream_up = 1;
+    log_defer_rotate(1);
     g_bg_pages = 0;               /* a new drop gets a fresh, bounded set of pages */
     g_rest_resume = g_rest_wake = g_rest_stop = 0;
     for (;;) {
@@ -3422,6 +3423,7 @@ done:
         btlink_destroy(link);
     }
     g_stream_up = 0;
+    log_defer_rotate(0);
     set_target(NULL);
     if (rc == RUN_DROPPED || rc == RUN_AWAY || rc == RUN_PAUSED || rc == RUN_SWITCH_IN) {
         /* Turned off / out of range / case, or Disconnect pressed: AVDTP,

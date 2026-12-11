@@ -40,6 +40,17 @@ int main(void)
           "tail: last bytes read without the whole file");
     CHECK(log_file_tail("/nonexistent/x.log", tail, (int)sizeof tail) == 0 && tail[0] == 0, "tail: missing file");
 
+    /* While streaming (deferred): log grows past the cap without rotating,
+     * then rotates immediately once defer turns off. */
+    CHECK(log_open(path) == 1, "reopen for deferred rotation test");
+    log_defer_rotate(1);
+    for (i = 0; i < 300; i++) log_line("deferred line %d while streaming audio", i);
+    CHECK(fsize(path) > HB_LOG_MAX_BYTES * 2, "while deferred: log grows past cap without rotating");
+    log_defer_rotate(0);
+    CHECK(fsize(path) < 200 && fsize(old) > HB_LOG_MAX_BYTES * 2,
+          "defer off: rotates immediately once streaming ends");
+    log_close();
+
     unlink(path); unlink(old); rmdir(dir);
     if (fails) { printf("%d failure(s)\n", fails); return 1; }
     printf("ALL OK (0 failures)\n");
