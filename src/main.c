@@ -3904,6 +3904,17 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
     ctl_set_state("reconnecting", NULL);
     if (*asess) a2dp_close(*asess);
     *asess = NULL;
+    if (hci->ops && hci->ops->cmd && hci_usb_is_external()) {
+        /* A USB dongle we leave stays powered with page scan on and no host
+         * behind it: a headset calling its last device would reach it and
+         * wait for an answer that never comes, while the new adapter pages
+         * it. Scans off first (our own ACL is already closed). The console
+         * chip is the system's and is never touched. Fails harmlessly if
+         * the dongle is already gone. */
+        unsigned char off = 0;
+        if (hci->ops->cmd(hci->ctx, HB_OP_WRITE_SCAN_ENABLE, &off, 1))
+            log_line("reopen: page/inquiry scan off on the old adapter %s", hci_usb_node());
+    }
     if (hci->ops && hci->ops->close) hci->ops->close(hci->ctx);
     memset(hci, 0, sizeof *hci);
     /* Status must not keep showing the previous chip (often the console)
