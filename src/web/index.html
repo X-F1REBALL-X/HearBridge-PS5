@@ -1850,6 +1850,8 @@ var lg=$('evlog');if(!lg.onscroll){lg.hbFollow=1;lg.onscroll=function(){this.hbF
 setHtml('evlog',eh);if(lg.hbFollow)lg.scrollTop=lg.scrollHeight;
 $('pkv').textContent=S.peak.toFixed(3);$('m1').style.width=Math.min(100,S.peak*100)+'%';
 $('opv').textContent=S.out_peak.toFixed(3);$('m2').style.width=Math.min(100,S.out_peak*100)+'%';
+/* no release event (the PS5 browser can skip it): after 1.5 s without input the drag is over */
+if(gainDrag&&!gainPushing&&!gainPend&&Date.now()-gainT>1500){gainDrag=0;busyG=0}
 if(!busyG&&Date.now()-gainT>1500){var uu=uiFromStatus(S);$('gain').value=uu;paintGainUi(uu)}
 if(!busyH&&S.headset_volume>=0)$('hs').value=S.headset_volume;
 $('hv').textContent=S.headset_volume<0?'-':pct(S.headset_volume*100/127);
@@ -2009,7 +2011,8 @@ $('eqv'+i).textContent=(v>0?'+':'')+v+' dB';
 $('eq'+i).style.setProperty('--trk','linear-gradient(90deg,#0c0b0f '+lo+'%,'+EQCOL[i]+'aa '+lo+'%,'+EQCOL[i]+'aa '+hi+'%,#0c0b0f '+hi+'%)')}
 var anyp=0;for(i=0;i<PRESETS.length;i++){var m=PRESETS[i].join()==db.join();$('pr'+i).className=m?'act':'';if(m)anyp=1}$('prc').className=anyp?'':'act';for(i=0;i<5;i++)$('qp'+i).className=$('pr'+i).className;
 $('eqp').className='card eqp'+(on?'':' off');$('eqon').className=on?'act':'';$('eqon').textContent=t(on?'eqOn':'eqOff')}
-function drawEq(){if(!S.eq)return;if(!busyE&&Date.now()-eqT>1500){var i;for(i=0;i<5;i++)$('eq'+i).value=S.eq.db[i];EQ=S.eq}
+function drawEq(){if(!S.eq)return;if(busyE&&!eqPushing&&!eqPend&&Date.now()-eqT>1500)busyE=0;/* same for the EQ bands */
+if(!busyE&&Date.now()-eqT>1500){var i;for(i=0;i<5;i++)$('eq'+i).value=S.eq.db[i];EQ=S.eq}
 eqPaint(busyE?eqVals():S.eq.db,S.eq.on)}
 var eqPushing=0,eqPend=null,eqLt=0,eqLq=0,eqLast='';
 function eqSend(db,on,live){var q='/api/eq?on='+(on?1:0),i;for(i=0;i<5;i++)q+='&b'+i+'='+db[i];if(live&&q===eqLast)return;if(eqPushing){eqPend={db:db.slice(),on:on,live:!!live};return}eqPushing=1;eqLast=q;eqT=Date.now();act(q,function(){eqPushing=0;if(eqPend){var nx=eqPend;eqPend=null;eqSend(nx.db,nx.on,nx.live)}else if(!live)busyE=0})}

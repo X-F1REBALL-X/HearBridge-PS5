@@ -83,6 +83,16 @@ for (const [id, path] of actions) {
 calls.length = 0; el('gain').value = 150; el('gain').onchange.call(el('gain'));
 check(calls.length === 2 && calls[0].m === 'POST' && calls[0].p === '/api/volume?pct=300' && calls[0].h['X-HB-Token'] &&
       calls[1].p === '/api/headset?vol=127' && calls[1].h['X-HB-Token'], 'page: volume (boost) -> POST with token, headset at max');
+/* Drag with no release event (the PS5 browser can skip change/mouseup):
+ * 1.5 s after the last input the slider follows the status again. */
+el('gain').value = 30; el('gain').oninput.call(el('gain'));
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1600);
+el('mute').onclick();
+check(Number(el('gain').value) === 200, 'page: volume drag without a release event follows the status after 1.5 s');
+el('eq0').value = 7; el('eq0').oninput.call(el('eq0'));
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1600);
+el('mute').onclick();
+check(Number(el('eq0').value) === 6, 'page: EQ drag without a release event follows the status after 1.5 s');
 calls.length = 0; el('gain').value = 50; el('gain').onchange.call(el('gain'));
 check(calls.length === 2 && calls[0].p === '/api/volume?pct=100' && calls[1].p === '/api/headset?vol=64',
       'page: volume below 100% -> headset volume, no boost');
