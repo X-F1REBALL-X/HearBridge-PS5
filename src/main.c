@@ -842,6 +842,9 @@ static void on_acl_up(const unsigned char addr[6])
 }
 
 static int g_stream_up;            /* run_session is streaming to ini */
+/* Adapter switch from a live stream: set when the stream leaves for it,
+ * with whether the old link's Disconnection Complete was seen. */
+static int g_ad_switch_live, g_ad_close_ok;
 /* Rest mode: the watcher asks the stream to stop (g_rest_stop), the stream
  * leaves g_rest_resume set, the watcher or the idle loop's own clock check
  * sees the wake (g_rest_wake) and the idle loop connects again. */
@@ -2977,6 +2980,7 @@ stream_setup:
                 /* leave req_adapter set so the outer loop reopens the controller */
                 CTL_UNLOCK(&g_ctl);
                 note_event(ad ? "Switching Bluetooth adapter" : "Connection reset");
+                if (ad) g_ad_switch_live = 1;   /* reopen_bt lets the headset settle */
                 /* No btlink_disconnect here: done: closes AVDTP first (AV_CLOSE),
                  * then L2CAP and our ACL, like the Disconnect button. Cutting
                  * the link first skipped AV_CLOSE, and some headsets took that
@@ -3515,6 +3519,7 @@ done:
     if (av.link) avdtp_teardown(&av);
     if (link) {
         btlink_disconnect(link);
+        if (g_ad_switch_live) g_ad_close_ok = btlink_last_close_confirmed() == 1;
         if ((rc == RUN_SWITCH || rc == RUN_SWITCH_IN || rc == RUN_PAUSED) && ini->ok)
             hb_dropped_note(&g_dropped, ini->addr, now_ms());   /* its callback: accepted + closed cleanly */
         if (rc == RUN_SWITCH || rc == RUN_SWITCH_IN) {
@@ -3917,6 +3922,20 @@ static int reopen_bt(hci_t *hci, a2dp_session **asess, a2dp_open_opts *opts, hea
     }
     if (hci->ops && hci->ops->close) hci->ops->close(hci->ctx);
     memset(hci, 0, sizeof *hci);
+    {
+        /* Left a live stream for another adapter: give the headset time to
+         * see the old link is gone before the new adapter pages it (an
+         * immediate page from a second dongle hit page timeout). */
+        int settle = hb_switch_settle_ms(g_ad_switch_live, g_ad_close_ok);
+        g_ad_switch_live = g_ad_close_ok = 0;
+        if (settle > 0) {
+            log_line("reopen: waiting %d ms before the new adapter pages the headset", settle);
+            while (settle > 0 && !hb_stop_requested()) {
+                usleep(250 * 1000);
+                settle -= 250;
+            }
+        }
+    }
     /* Status must not keep showing the previous chip (often the console)
      * while we hunt for the USB stick after Settings → Console → USB. */
     CTL_LOCK(&g_ctl);

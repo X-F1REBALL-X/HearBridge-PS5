@@ -99,6 +99,12 @@ int main(void)
           "startup autoconnect: off on internal console chip");
     CHECK(hb_startup_autoconnect(1, 1, 0) == 0,
           "startup autoconnect: off when no headset is paired yet");
+    CHECK(hb_switch_settle_ms(0, 0) == 0 && hb_switch_settle_ms(0, 1) == 0,
+          "adapter switch while idle: no wait");
+    CHECK(hb_switch_settle_ms(1, 1) == HB_SWITCH_SETTLE_MS,
+          "adapter switch from a stream, old link closed: short wait before paging");
+    CHECK(hb_switch_settle_ms(1, 0) == HB_SWITCH_SETTLE_MS + 1000,
+          "adapter switch from a stream, close not confirmed: 1 s more");
     printf(fails ? "FAILED (%d)\n" : "ALL OK (0 failures)\n", fails);
     return fails != 0;
 }

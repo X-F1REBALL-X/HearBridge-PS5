@@ -86,3 +86,9 @@ int hb_startup_autoconnect(int setting_on, int bt_external, int have_saved)
 {
     return setting_on != 0 && bt_external != 0 && have_saved != 0;
 }
+
+int hb_switch_settle_ms(int live, int confirmed)
+{
+    if (!live) return 0;
+    return confirmed ? HB_SWITCH_SETTLE_MS : HB_SWITCH_SETTLE_MS + 1000;
+}

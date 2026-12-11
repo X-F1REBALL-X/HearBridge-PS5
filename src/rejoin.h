@@ -76,4 +76,12 @@ int hb_scan_slots_left(long deadline, long now);
  * loaded. */
 int hb_startup_autoconnect(int setting_on, int bt_external, int have_saved);
 
+/* Adapter switch: how long to wait between closing the old adapter and
+ * opening the new one. live = a headset was streaming on the old adapter,
+ * confirmed = its Disconnection Complete was seen. The headset gets time to
+ * notice the old link is gone before the new adapter pages it; an
+ * unconfirmed close gets 1 s more. 0 = no stream, no wait. */
+#define HB_SWITCH_SETTLE_MS 1500
+int hb_switch_settle_ms(int live, int confirmed);
+
 #endif
