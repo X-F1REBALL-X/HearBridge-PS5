@@ -137,9 +137,12 @@ void acl_track_event(const unsigned char *ev, int n, long now)
             if (g_t[i].used && g_t[i].any_handle == h) g_t[i].any_handle = 0;
         }
     } else if (ev[0] == 0x1C && n >= 7 && ev[2] == 0) {        /* Read Clock Offset Complete */
+        /* By any_handle too: our own links come up with encryption byte 0,
+         * so .handle stays 0 and the offset was never kept (live log: every
+         * reconnect page went out with "clock none", even the 5th one). */
         unsigned h = ((unsigned)ev[3] | ((unsigned)ev[4] << 8)) & 0x0FFF;
         for (i = 0; i < TRACK_MAX; i++)
-            if (g_t[i].used && g_t[i].handle == h) {
+            if (g_t[i].used && h && (g_t[i].handle == h || g_t[i].any_handle == h)) {
                 g_t[i].clock = (((unsigned)ev[5] | ((unsigned)ev[6] << 8)) & 0x7FFF) | 0x8000;
                 if (!g_t[i].psrm) g_t[i].psrm = 0x01;
             }

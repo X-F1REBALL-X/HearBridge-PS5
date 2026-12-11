@@ -32,6 +32,21 @@ int main(void)
           if (!acl_track_page_params(a, &ps, &ck) || ck != 0x8111) { printf("FAIL clock kept %04x\n", ck); fails++; } }
     }
     {
+        /* Our own link (encryption byte 0, never seen in an inquiry): the
+         * Read Clock Offset answer is kept for the next page, R1 assumed. */
+        static const unsigned char z[6] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x60 };
+        unsigned char c5[13] = { 0x03, 11 }, rc[7] = { 0x1C, 5, 0, 0x09, 0, 0x22, 0x03 };
+        unsigned char d5[6] = { 0x05, 4, 0, 0x09, 0, 0x13 }, ps = 0; unsigned ck = 0;
+        c5[3] = 0x09; memcpy(c5 + 5, z, 6); c5[11] = 1; c5[12] = 0;
+        acl_track_event(c5, 13, 4000);
+        if (acl_track_page_params(z, &ps, &ck)) { puts("FAIL page params before clock offset"); fails++; }
+        acl_track_event(rc, 7, 4100);
+        acl_track_event(d5, 6, 4200);
+        if (!acl_track_page_params(z, &ps, &ck) || ps != 1 || ck != 0x8322) {
+            printf("FAIL own link clock offset %u %04x\n", ps, ck); fails++;
+        }
+    }
+    {
         /* Our own page failing 0x0b must not hide the headset's pending call;
          * an accept timeout (0x10) or an explicit clear ends it. */
         static const unsigned char x[6] = { 0x44, 0xD7, 0xF7, 0xDF, 0xE2, 0xD8 };
