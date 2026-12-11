@@ -31,6 +31,7 @@
 #include <string.h>
 #include <time.h>
 #include <arpa/inet.h>
+#include <netinet/tcp.h>
 
 /* ---- request handling (pure) ----------------------------------------- */
 
@@ -1192,6 +1193,9 @@ static void serve_one(int fd)
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
 #ifdef SO_NOSIGPIPE
     { int one = 1; setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one); }
+#endif
+#ifdef TCP_NODELAY
+    { int one = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one); }
 #endif
     while (got < (int)sizeof req - 1) {
         n = (int)recv(fd, req + got, sizeof req - 1 - (size_t)got, 0);
