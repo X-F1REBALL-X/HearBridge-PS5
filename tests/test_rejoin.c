@@ -91,6 +91,14 @@ int main(void)
         CHECK(HB_PAIR_CALLBACK_MS >= 8000 && HB_PAIR_CALLBACK_MS <= 10000,
               "pairing link hung up: listen 8 to 10 s for the headset to call back before paging");
     }
+    CHECK(hb_startup_autoconnect(1, 1, 1) == 1,
+          "startup autoconnect: enabled + USB dongle + saved headset -> active");
+    CHECK(hb_startup_autoconnect(0, 1, 1) == 0,
+          "startup autoconnect: off when disabled in settings");
+    CHECK(hb_startup_autoconnect(1, 0, 1) == 0,
+          "startup autoconnect: off on internal console chip");
+    CHECK(hb_startup_autoconnect(1, 1, 0) == 0,
+          "startup autoconnect: off when no headset is paired yet");
     printf(fails ? "FAILED (%d)\n" : "ALL OK (0 failures)\n", fails);
     return fails != 0;
 }

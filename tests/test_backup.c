@@ -59,7 +59,7 @@ int main(int argc, char **argv)
           !hb_backup_name_ok(NULL), "names: anything else refused");
     hb_backup_when(nm, when, sizeof when);
     CHECK(!strcmp(when, "2026-10-10 02:13"), "when: shown date");
-    CHECK(hb_backup_file_ok("paired.ini") && hb_backup_file_ok("prefs/AC800A123456.txt"), "files: settings files ok");
+    CHECK(hb_backup_file_ok("paired.ini") && hb_backup_file_ok("autoconnect") && hb_backup_file_ok("prefs/AC800A123456.txt"), "files: settings files ok");
     CHECK(!hb_backup_file_ok("prefs/../../x.txt") && !hb_backup_file_ok("/etc/passwd") &&
           !hb_backup_file_ok("prefs/ac800a123456.txt") && !hb_backup_file_ok("lock"), "files: nothing else is written");
     n = hb_backup_prefs_names("name=A\naddr=ac:80:0a:12:34:56\naddr=AC:80:0A:12:34:56\naddr=zz\n", pn, 8);

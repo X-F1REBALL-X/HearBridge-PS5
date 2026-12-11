@@ -133,7 +133,7 @@ static int is_write_path(const char *path)
         "/api/headset", "/api/mute", "/api/tone", "/api/connect", "/api/disconnect",
         "/api/stop", "/api/reset", "/api/latency", "/api/codec", "/api/eq", "/api/clean", "/api/night",
         "/api/hci", "/api/game", "/api/backup", "/api/backup-delete", "/api/restore", "/api/keyvol", "/api/block",
-        "/api/adapter", "/api/rename",
+        "/api/adapter", "/api/rename", "/api/autoconnect",
     };
     size_t i;
     for (i = 0; i < sizeof w / sizeof w[0]; i++)
@@ -252,7 +252,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         "\"lat_extra\":{\"backoff_ms\":%d,\"normal_ms\":%d,\"auto\":%d,\"auto_ms\":%d},"
         "\"battery\":{\"status\":\"%s\",\"level\":%d,\"pct\":%d,\"src\":\"%s\",\"none\":%d},\"hs_moves\":%d,"
         "\"link\":{\"score\":%d,\"rssi\":%d,\"lq\":%d,\"drops_min\":%d},"
-        "\"night\":{\"on\":%d,\"db10\":%d},\"batt_alert\":{\"level\":%d,\"seq\":%u},\"rest_watch\":%d,\"usb_audio\":%d,\"usb_audio_name\":\"%s\",\"usb_sony\":%d,\"usb_esp\":%d,\"usb_sony_name\":\"%s\",\"usb_esp_name\":\"%s\",\"key_vol\":%d,"
+        "\"night\":{\"on\":%d,\"db10\":%d},\"batt_alert\":{\"level\":%d,\"seq\":%u},\"rest_watch\":%d,\"usb_audio\":%d,\"usb_audio_name\":\"%s\",\"usb_sony\":%d,\"usb_esp\":%d,\"usb_sony_name\":\"%s\",\"usb_esp_name\":\"%s\",\"key_vol\":%d,\"auto_connect\":%d,"
         "\"game\":{\"avail\":%d,\"id\":\"%s\",\"name\":\"%s\",\"profile\":%d,\"active\":%d,\"exact\":%d,\"from\":\"%s\",\"dirty\":%d,\"saved\":%s},\"events\":%s}",
         c->version, c->token, !strcmp(c->state, "streaming"), det, why, st, dev, url, c->gain_pct, c->muted, c->tone, c->paused,
         c->hs_volume, c->avrcp & 1, (c->avrcp >> 1) & 1, (c->avrcp >> 2) & 1, (c->avrcp >> 3) & 1,
@@ -274,7 +274,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         avrcp_battery_level(c->battery), c->batt_pct,
         c->batt_pct < 0 ? "" : c->batt_src == 1 ? "hf" : c->batt_src == 2 ? "apple" : "", c->batt_none, c->hs_moves,
         c->link_score, c->link_rssi == 127 ? 0 : c->link_rssi, c->link_lq, c->drops_min,
-        c->night, c->night_db10, c->batt_alert, c->batt_alert_seq, c->rest_watch, c->usb_audio, ua_name, c->usb_sony, c->usb_esp, ua_sony, ua_esp, c->key_vol,
+        c->night, c->night_db10, c->batt_alert, c->batt_alert_seq, c->rest_watch, c->usb_audio, ua_name, c->usb_sony, c->usb_esp, ua_sony, ua_esp, c->key_vol, c->auto_connect,
         c->game_avail, c->game_id, gname, c->game_profile, c->game_active, c->game_exact, gfrom, c->game_dirty, gl, ev);
 }
 
@@ -922,6 +922,12 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         if (!query_int(q, "on", &v)) goto bad;
         c->key_vol = v != 0;
         c->key_vol_dirty = 1;
+    } else if (!strcmp(path, "/api/autoconnect")) {
+        /* on=0|1: auto-reconnect to the last headset on startup when using a
+         * USB Bluetooth adapter (saved in the autoconnect file). */
+        if (!query_int(q, "on", &v)) goto bad;
+        c->auto_connect = v != 0;
+        c->auto_connect_dirty = 1;
     } else if (!strcmp(path, "/api/night")) {
         /* on=0|1: night mode compressor, saved per headset. */
         if (!query_int(q, "on", &v)) goto bad;

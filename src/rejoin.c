@@ -81,3 +81,8 @@ int hb_scan_slots_left(long deadline, long now)
     if (deadline <= 0 || left < 1280) return 0;
     return (int)(left / 1280);
 }
+
+int hb_startup_autoconnect(int setting_on, int bt_external, int have_saved)
+{
+    return setting_on != 0 && bt_external != 0 && have_saved != 0;
+}

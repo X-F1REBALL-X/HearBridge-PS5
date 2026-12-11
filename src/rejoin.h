@@ -70,4 +70,10 @@ int hb_scan_slots_left(long deadline, long now);
  * is missed. */
 #define HB_PAIR_CALLBACK_MS 9000
 
+/* Startup auto-reconnect: initiate a connection to the last saved headset
+ * on boot only when enabled in settings, an external USB Bluetooth adapter
+ * is active (never on the internal console chip), and a saved headset is
+ * loaded. */
+int hb_startup_autoconnect(int setting_on, int bt_external, int have_saved);
+
 #endif
