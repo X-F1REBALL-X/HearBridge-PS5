@@ -1,0 +1,13 @@
+{
+  "name": "HearBridge USB Audio Sink (ESP32-S2)",
+  "version": "1.5.0",
+  "new_install_prompt_erase": false,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S2",
+      "parts": [
+        { "path": "HearBridge_USB_Sink_ESP32S2.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

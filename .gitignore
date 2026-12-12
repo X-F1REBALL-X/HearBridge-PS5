@@ -15,3 +15,7 @@
 !assets/firmware/
 !assets/firmware/**
 !assets/firmware/*.bin
+
+# Web flasher images for the guide page
+!docs/firmware/
+!docs/firmware/*.bin

@@ -243,7 +243,10 @@ html[lang=ru] h1,html[lang=de] h1{font-size:2.7rem}
  .steps .cta .btn{flex:0 1 auto}
  footer .in{flex-direction:column;align-items:flex-start}
 }
+esp-web-install-button{display:inline-flex}
+esp-web-install-button [slot]{align-self:center}
 </style>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
 </head>
 <body>
 <header class="top"><div class="in">
@@ -310,6 +313,37 @@ html[lang=ru] h1,html[lang=de] h1{font-size:2.7rem}
  </ol>
 </div></section>
 
+<section id="sink" class="band"><div class="in">
+ <h2>3D Audio (USB Sink Web Flasher)</h2>
+ <div class="panel lime" style="margin-top:1.6rem">
+  <p>Flash the HearBridge USB audio sink to an ESP32 board straight from this page. It shows up on the PS5 as <b>USB Headphones (PS5 Audio Sink)</b>, so HearBridge can stream the Tempest 3D Audio mix. Use Chrome or Edge on a desktop computer.</p>
+ </div>
+ <div class="grid2" style="margin-top:1.1rem">
+  <div class="panel">
+   <h3>ESP32-S3</h3>
+   <p>Any ESP32-S3 board, such as DevKitC-1 or SuperMini.</p>
+   <div class="cta" style="margin:.8rem 0 0">
+    <esp-web-install-button manifest="firmware/manifest-esp32s3.json"><button slot="activate" class="btn act sm" type="button">Flash ESP32-S3</button><span slot="unsupported">Use Chrome or Edge on a desktop computer to flash from this page.</span><span slot="not-allowed">Flashing from this page needs HTTPS and Chrome or Edge on a desktop computer.</span></esp-web-install-button>
+    <a class="btn sm" href="firmware/HearBridge_USB_Sink_ESP32S3.bin" download>Download .bin</a>
+   </div>
+  </div>
+  <div class="panel">
+   <h3>ESP32-S2</h3>
+   <p>Any ESP32-S2 board, such as the ESP32-S2 Mini.</p>
+   <div class="cta" style="margin:.8rem 0 0">
+    <esp-web-install-button manifest="firmware/manifest-esp32s2.json"><button slot="activate" class="btn act sm" type="button">Flash ESP32-S2</button><span slot="unsupported">Use Chrome or Edge on a desktop computer to flash from this page.</span><span slot="not-allowed">Flashing from this page needs HTTPS and Chrome or Edge on a desktop computer.</span></esp-web-install-button>
+    <a class="btn sm" href="firmware/HearBridge_USB_Sink_ESP32S2.bin" download>Download .bin</a>
+   </div>
+  </div>
+ </div>
+ <div class="panel" style="margin-top:1.1rem">
+  <ol class="num">
+   <li>Connect the board to the computer through its UART port and press the flash button for your chip. If the board is not found, put it in download mode: on the ESP32-S2 Mini hold <b>0</b> and tap <b>RST</b>, on most ESP32-S3 boards hold <b>BOOT</b> and tap <b>RST</b>.</li>
+   <li>When flashing is done, plug the board's native USB port into the PS5 and pick <b>USB Headphones (PS5 Audio Sink)</b> in <b>Settings &gt; Sound &gt; Audio Output</b>.</li>
+  </ol>
+  <p class="k" style="margin-top:.8rem">To flash the downloaded .bin by hand, write it at offset <code>0x0</code> with esptool.</p>
+ </div>
+</div></section>
 <section id="shots"><div class="in">
  <h2 data-i18n="shotsTitle"></h2>
  <div class="shots" style="margin-top:1.6rem">
