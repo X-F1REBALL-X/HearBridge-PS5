@@ -43,15 +43,16 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 Everything else, from features to troubleshooting, is in the **[guide](https://x-f1reball-x.github.io/HearBridge-PS5/)**.
 
-## Optional: ESP32-S3 for Tempest 3D Audio
+## 3D Audio (USB Headphones)
 
-The PS5 only fills its USB audio path while a USB headset is selected. A small ESP32-S3 board can act as that headset: plug it into the PS5 over USB, pick **USB Headphones (PS5 Audio Sink)** in Sound settings, and Tempest 3D Audio can turn on. HearBridge still streams the mix to your real Bluetooth headphones.
+When a USB headset or USB audio sink is selected as the PS5's audio output, HearBridge captures the PS5's Tempest 3D Audio stream from `uaudio0` (`bufsoft`) by itself. Nothing needs to be switched in HearBridge.
 
-Board tested: **ESP32-S3 DevKitC-1** (N16R8).
+Any cheap ESP32-S3 board (DevKitC-1, SuperMini and others) or ESP32-S2 board (ESP32-S2 Mini) works once it is flashed with the sink firmware from `tools/esp32-sink`: `HearBridge_USB_Sink_ESP32S3.bin` or `HearBridge_USB_Sink_ESP32S2.bin`, flashed at offset `0x0`. Any USB audio adapter the PS5 lists as **USB Headphones** works too.
 
-1. Download **ESP32-S3-PS5-Audio-Sink.bin** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
-2. Flash it to the ESP32-S3 UART port at offset `0x0` (esptool, or [esptool-js](https://espressif.github.io/esptool-js/) in a browser).
-3. Plug the board's USB-OTG port into the PS5, select **USB Headphones (PS5 Audio Sink)** as the output, and in HearBridge set capture to USB audio.
+1. Flash the ESP32 board on its UART port, then plug its native USB port into the PS5.
+2. In the PS5 **Settings > Sound > Audio Output**, pick **USB Headphones (PS5 Audio Sink)**.
+
+Live Status shows **3D Audio (USB)** while the USB stream is active. If the USB device is unplugged, HearBridge falls back to **Stereo** on its own, and switches back to **3D Audio (USB)** when it is plugged in again.
 
 Full build and flash notes are in `tools/esp32-sink`.
 

@@ -1,4 +1,4 @@
-// ESP32-S3 PS5 UAC1 sink: enumerates as a generic USB Audio Class 1.0
+// PS5 UAC1 sink (ESP32-S2 / ESP32-S3): enumerates as a generic USB Audio Class 1.0
 // speaker (48 kHz / 16-bit / stereo) on the native USB-OTG port, drains and
 // discards the PCM stream, and logs the peak level once per second on UART0.
 #include <stdlib.h>

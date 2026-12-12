@@ -1,4 +1,4 @@
-// UAC 1.0 speaker sink on ESP32-S3 USB-OTG (TinyUSB >= 0.20 native UAC1).
+// UAC 1.0 speaker sink on the ESP32-S2/S3 USB-OTG port (TinyUSB >= 0.20 native UAC1).
 // Receives isochronous PCM from the host and pushes it into a FreeRTOS byte ring buffer.
 #include "usb_in.h"
 #include "esp_log.h"
@@ -8,6 +8,14 @@
 #include "tusb.h"
 
 static const char *TAG = "usb_in";
+
+#if CONFIG_FREERTOS_UNICORE
+#define USB_TASK_CORE tskNO_AFFINITY
+#define RX_TASK_CORE  tskNO_AFFINITY
+#else
+#define USB_TASK_CORE 1
+#define RX_TASK_CORE  1
+#endif
 
 RingbufHandle_t usb_in_pcm_buffer = NULL;
 
@@ -176,7 +184,7 @@ esp_err_t usb_in_init(void (*init_done_cb)(void))
     ESP_RETURN_ON_ERROR(usb_new_phy(&phy_conf, &s_phy), TAG, "usb_new_phy failed");
 
     ESP_RETURN_ON_FALSE(tud_init(BOARD_TUD_RHPORT), ESP_FAIL, TAG, "tud_init failed");
-    BaseType_t ok = xTaskCreatePinnedToCore(tud_task_fn, "tinyusb", 4096, NULL, 10, &s_tud_task, 1);
+    BaseType_t ok = xTaskCreatePinnedToCore(tud_task_fn, "tinyusb", 4096, NULL, 10, &s_tud_task, USB_TASK_CORE);
     ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "tinyusb task failed");
 
     s_initialized = true;
@@ -191,7 +199,7 @@ esp_err_t usb_in_start(void)
     ESP_RETURN_ON_FALSE(s_initialized, ESP_ERR_INVALID_STATE, TAG, "not initialized");
     if (s_running) return ESP_OK;
     s_running = true;
-    BaseType_t ok = xTaskCreatePinnedToCore(rx_task_fn, "uac_rx", 4096, NULL, 9, &s_rx_task, 1);
+    BaseType_t ok = xTaskCreatePinnedToCore(rx_task_fn, "uac_rx", 4096, NULL, 9, &s_rx_task, RX_TASK_CORE);
     if (ok != pdPASS) { s_running = false; return ESP_ERR_NO_MEM; }
     return ESP_OK;
 }

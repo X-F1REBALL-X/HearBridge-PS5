@@ -1,4 +1,4 @@
-// TinyUSB configuration: UAC 1.0 stereo speaker, Full-Speed, ESP32-S3 OTG.
+// TinyUSB configuration: UAC 1.0 stereo speaker, Full-Speed, ESP32-S2/S3 OTG.
 #ifndef TUSB_CONFIG_H_
 #define TUSB_CONFIG_H_
 #include "sdkconfig.h"
