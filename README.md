@@ -120,6 +120,8 @@ SBC build fix for newer compilers by [keravyn-ops](https://github.com/keravyn-op
 
 Deferred log rotation, saved device renaming, and USB startup auto-reconnect by [nicolasjweber](https://github.com/nicolasjweber) ([#64](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/64), [#65](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/65), [#66](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/66))
 
+USB 3D audio (`uaudio0`) research and initial idea by [Vampinity](https://github.com/Vampinity) ([#48](https://github.com/X-F1REBALL-X/HearBridge-PS5/issues/48), [#62](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/62))
+
 Bundled RTL8761BU firmware blobs are from the
 [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
 `rtl_bt` tree (Realtek Semiconductor Corporation). See
