@@ -30,14 +30,14 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 - **Adapter picker** in Settings with instant switching; one pairing shared across adapters.
 - Headset connect and disconnect auto mode.
 - Interface layout updates for TV use.
-- Optional **ESP32-S3** board that shows up on the PS5 as USB headphones, so Tempest 3D Audio can turn on while HearBridge still sends the sound to your real Bluetooth headset.
+- Optional **ESP32-S3** or **ESP32-S2** board that shows up on the PS5 as USB headphones, so Tempest 3D Audio can turn on while HearBridge still sends the sound to your real Bluetooth headset.
 - Side menu (Home, Headsets, Sound & games, Connection, Backup) that fits the TV with no scrolling, plus a phone layout with a bottom menu.
 - Game profiles, battery percent, night mode and one-tap headset switching.
 - Auto-reconnect on startup with a USB Bluetooth adapter, plus device renaming from the web UI.
 
 ## Install
 
-1. Download **HearBridge-1.4.6.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
+1. Download **HearBridge-1.5.0.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
 2. Send it to your ELF loader on port 9021.
 3. Open **http://&lt;console-ip&gt;:6767** or the **HearBridge** tile, then pair your headphones in **Settings**.
 
@@ -55,6 +55,8 @@ Any cheap ESP32-S3 board (DevKitC-1, SuperMini and others) or ESP32-S2 board (ES
 Live Status shows **3D Audio (USB)** while the USB stream is active. If the USB device is unplugged, HearBridge falls back to **Stereo** on its own, and switches back to **3D Audio (USB)** when it is plugged in again.
 
 Full build and flash notes are in `tools/esp32-sink`.
+
+To flash an ESP32-S3 or ESP32-S2 straight from the browser, open the [guide and web flasher](https://x-f1reball-x.github.io/HearBridge-PS5/#sink) in Chrome or Edge on a computer. Connect the board through its UART port, press the flash button for your chip, and pick the serial port. The same section has the `.bin` files to download if you want to flash by hand at offset `0x0`.
 
 ## Internal chip vs USB dongle
 
