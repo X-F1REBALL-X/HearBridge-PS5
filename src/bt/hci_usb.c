@@ -27,6 +27,7 @@
 #include <dev/usb/usb_ioctl.h>
 
 #include "acl_track.h"
+#include "klock.h"
 #include "hci_usb.h"
 #include "adapter_pref.h"
 #include "hcidbg.h"
@@ -1111,8 +1112,14 @@ static intptr_t libc_sym(const char *name)
     for (i = 0; i < sizeof libs / sizeof libs[0]; i++) {
         uint32_t h = 0;
         intptr_t a;
-        if (kernel_dynlib_handle(-1, libs[i], &h) != 0 || !h) continue;
-        if ((a = kernel_dynlib_dlsym(-1, h, name))) return a;
+        hb_klock();
+        if (kernel_dynlib_handle(-1, libs[i], &h) != 0 || !h) {
+            hb_kunlock();
+            continue;
+        }
+        a = kernel_dynlib_dlsym(-1, h, name);
+        hb_kunlock();
+        if (a) return a;
     }
     return 0;
 }

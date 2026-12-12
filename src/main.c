@@ -2844,6 +2844,7 @@ stream_setup:
     muted = g_ctl.muted;
     tone = g_ctl.tone || tone_file;
     g_ctl.sample_rate = scfg.sample_rate;
+    g_ctl.audio_src = avcap2_session_usb(cap) ? 1 : 2;
     g_ctl.bitpool = av.bitpool;
     snprintf(g_ctl.codec, sizeof g_ctl.codec, "%s", av.codec.name ? av.codec.name : "SBC");
     g_ctl.codec_avail = av.codec.avail;
@@ -3236,6 +3237,7 @@ stream_setup:
             g_ctl.bitpool = sbc_encoder_bitpool(enc);
             g_ctl.per_packet = pk.per_pkt;
             g_ctl.dropped = btlink_tx_dropped(link);
+            g_ctl.audio_src = avcap2_session_usb(cap) ? 1 : 2;
             g_ctl.bitpool_lo = pk.rate.lo;
             g_ctl.bitpool_hi = pk.rate.hi;
             g_ctl.uptime_s = (now - t_start) / 1000;

@@ -246,7 +246,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         "\"notifications\":%d,\"sink_volume\":%d},\"pkts\":%ld,\"frames\":%ld,\"empty_reads\":%ld,"
         "\"peak\":%.3f,\"out_peak\":%.3f,\"sample_rate\":%d,\"bitpool\":%d,"
         "\"backlog\":%d,\"bitpool_min\":%d,\"bitpool_max\":%d,\"per_packet\":%d,"
-        "\"dropped\":%ld,\"uptime_s\":%ld,\"stream_s\":%ld,\"stable\":%d,\"queue_ms\":%d,\"latency\":{\"target_ms\":%d,\"estimate_ms\":%d,\"capture_ms\":%d,\"packet_ms\":%d,\"queue_ms\":%d,\"radio_ms\":%d,\"sink_ms\":%d,\"sink_reported\":%d},\"codec\":\"%s\",\"codec_pref\":%d,\"codec_avail\":%d,"
+        "\"dropped\":%ld,\"uptime_s\":%ld,\"stream_s\":%ld,\"stable\":%d,\"queue_ms\":%d,\"latency\":{\"target_ms\":%d,\"estimate_ms\":%d,\"capture_ms\":%d,\"packet_ms\":%d,\"queue_ms\":%d,\"radio_ms\":%d,\"sink_ms\":%d,\"sink_reported\":%d},\"codec\":\"%s\",\"audio_source\":\"%s\",\"codec_pref\":%d,\"codec_avail\":%d,"
         "\"eq\":{\"on\":%d,\"db\":[%d,%d,%d,%d,%d]},\"xq_low\":%d,"
         "\"chip\":{\"vid\":\"%s\",\"pid\":\"%s\",\"vendor\":\"%s\",\"family\":\"%s\",\"mediatek\":%d,\"profile\":\"%s\"},"
         "\"adapter\":{\"external\":%d,\"node\":\"%s\",\"pref\":\"%s\",\"nodes\":%s,\"adapters\":%s},"
@@ -264,6 +264,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         /* target in effect: Auto's own level while it runs, else the slider */
         c->latency_auto && c->lat_auto_ms > 0 ? c->lat_auto_ms : c->latency_ms, c->lat_total, c->lat_capture, c->lat_packet, c->lat_queue, c->lat_radio,
         c->lat_sink, c->lat_sink_reported, c->codec,
+        c->audio_src == 1 ? "usb3d" : c->audio_src == 2 ? "stereo" : "",
         c->codec_pref, c->codec_avail,
         c->eq_on, c->eq_db[0], c->eq_db[1], c->eq_db[2], c->eq_db[3], c->eq_db[4],
         c->xq_low, cid[0], cid[1], chip_ok && cven ? cven : "", cfam,

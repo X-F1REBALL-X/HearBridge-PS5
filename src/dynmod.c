@@ -1,5 +1,6 @@
 /* Developed by X-F1REBALL-X. See dynmod.h. */
 #include "dynmod.h"
+#include "klock.h"
 #include "log.h"
 
 #include <ps5/kernel.h>
@@ -17,8 +18,10 @@ intptr_t hb_mod_sym(uint32_t h, const char *nid, const char *name)
 {
     intptr_t a = 0;
     if (!h) return 0;
+    hb_klock();
     if (nid) a = kernel_dynlib_resolve(-1, h, nid);
     if (!a && name) a = kernel_dynlib_dlsym(-1, h, name);
+    hb_kunlock();
     return a;
 }
 
@@ -28,7 +31,12 @@ intptr_t hb_kernel_sym(const char *nid, const char *name, uint32_t *h_out)
     for (i = 0; i < sizeof g_kernels / sizeof g_kernels[0]; i++) {
         uint32_t h = 0;
         intptr_t a;
-        if (kernel_dynlib_handle(-1, g_kernels[i], &h) != 0 || !h) continue;
+        hb_klock();
+        if (kernel_dynlib_handle(-1, g_kernels[i], &h) != 0 || !h) {
+            hb_kunlock();
+            continue;
+        }
+        hb_kunlock();
         if ((a = hb_mod_sym(h, nid, name))) {
             if (h_out) *h_out = h;
             return a;

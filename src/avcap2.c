@@ -6,7 +6,9 @@
 #include "avcap2.h"
 #include "creds.h"
 #include "diag.h"
+#include "klock.h"
 #include "log.h"
+#include "uaudio_tap.h"
 #include "util.h"
 
 #include <ps5/kernel.h>
@@ -267,6 +269,7 @@ struct avcap2_session {
     uint64_t rate_bytes;
     int rate_done;
     uint64_t nonfinite;
+    uaudio_tap *tap;      /* USB headset stream; Avcap2 unused while set */
 };
 
 int avcap2_probe(void)
@@ -302,7 +305,7 @@ int avcap2_probe(void)
     return missing ? -1 : 0;
 }
 
-avcap2_session *avcap2_session_open(void)
+static avcap2_session *stereo_open_locked(void)
 {
     avcap2_session *s;
     uint32_t kh = 0, ah = 0;
@@ -372,9 +375,61 @@ avcap2_session *avcap2_session_open(void)
     return s;
 }
 
+static avcap2_session *stereo_open(void)
+{
+    avcap2_session *s;
+
+    hb_klock();
+    s = stereo_open_locked();
+    hb_kunlock();
+    return s;
+}
+
+avcap2_session *avcap2_session_open(void)
+{
+    uaudio_tap *tap = uaudio_tap_open();
+    avcap2_session *s;
+
+    if (!tap) return stereo_open();
+    s = calloc(1, sizeof *s);
+    if (!s) {
+        uaudio_tap_close(tap);
+        return stereo_open();
+    }
+    s->tap = tap;
+    s->nch = CHANNELS;
+    log_line("avcap2: using the USB headset stream (uaudio0 bufsoft)");
+    diag_set("audio session", "ok (USB 3D audio / bufsoft)");
+    (void)diag_save();
+    return s;
+}
+
+/* The USB stream went away: carry on with the Avcap2 stereo mix. */
+static int tap_fallback(avcap2_session *s)
+{
+    avcap2_session *n;
+
+    uaudio_tap_close(s->tap);
+    s->tap = NULL;
+    log_line("avcap2: USB headset stream gone, switching to the stereo mix");
+    n = stereo_open();
+    if (!n) {
+        s->dead = 1;
+        return -1;
+    }
+    *s = *n;
+    free(n);
+    return 0;
+}
+
 void avcap2_session_close(avcap2_session *s)
 {
     if (!s) return;
+    if (s->tap) {
+        uaudio_tap_close(s->tap);
+        free(s);
+        return;
+    }
     if (s->handle) {
         s->Stop(s->handle);
         s->Close(s->handle);
@@ -383,6 +438,11 @@ void avcap2_session_close(avcap2_session *s)
     if (s->Term) s->Term();
     free(s->buf);
     free(s);
+}
+
+int avcap2_session_usb(const avcap2_session *s)
+{
+    return s && s->tap ? 1 : 0;
 }
 
 int avcap2_session_read_s16(avcap2_session *s, int16_t *out, int max_frames,
@@ -396,6 +456,11 @@ int avcap2_session_read_s16(avcap2_session *s, int16_t *out, int max_frames,
 
     if (peak_abs) *peak_abs = 0.f;
     if (!s || !out || max_frames <= 0 || s->dead) return -1;
+    if (s->tap) {
+        got = uaudio_tap_read_s16(s->tap, out, max_frames, peak_abs);
+        if (got >= 0) return got;
+        return tap_fallback(s) == 0 ? 0 : -1;
+    }
     fill_meta(meta);
     if (!s->logged_first) {
         log_line("avcap2: before first stream ReadAudio (buflen=%#x meta=%#x flag=%d)",

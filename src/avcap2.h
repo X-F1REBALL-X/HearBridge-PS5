@@ -19,6 +19,10 @@ void            avcap2_session_close(avcap2_session *s);
  * 0 = everything present. */
 int avcap2_probe(void);
 
+/* 1 when the session reads the USB headset stream (uaudio0), 0 for the
+ * Avcap2 stereo mix. */
+int avcap2_session_usb(const avcap2_session *s);
+
 /* Read up to max_frames stereo frames into interleaved s16le.
  * Returns frames read (>0), 0 if empty/transient, -1 on hard error.
  * If peak_abs != NULL, writes max |sample| in [0,1] for this chunk (0 if empty). */

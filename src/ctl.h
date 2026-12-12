@@ -60,6 +60,7 @@ typedef struct {
     int out_peak_milli;    /* after gain/limiter */
     char codec[24];        /* e.g. "SBC" / "SBC-XQ" (empty = none) */
     int sample_rate, bitpool, backlog;
+    int audio_src;         /* 1 USB 3D audio (kernel buffer), 2 Avcap2 stereo mix, 0 none */
     int per_packet;        /* SBC frames per media packet */
     int bitpool_lo, bitpool_hi; /* adaptive range */
     long dropped;          /* media packets dropped (radio too slow) */
