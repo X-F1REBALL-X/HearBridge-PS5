@@ -294,6 +294,47 @@ static uaudio_tap *open_locked(void)
     return NULL;
 }
 
+int uaudio_tap_probe(uint64_t *db, uint64_t *total)
+{
+    uint64_t q[SC_SCAN / 8], dev = 0, sc, buf = 0;
+    uint32_t size = 0;
+    size_t i, k;
+    int found = 0;
+
+    hb_klock();
+    sc = find_uaudio(&dev);
+    if (sc && !kread(sc, q, sizeof(q))) {
+        for (i = 0; !found && i + 4 <= SC_SCAN / 8; i++) {
+            uint64_t cb = q[i], len = q[i + 2] - q[i];
+
+            if (!is_kva(cb) || q[i + 2] <= cb || len < 0x40 || len > 0x10000)
+                continue;
+            if (q[i + 1] < cb || q[i + 1] > q[i + 2] ||
+                q[i + 3] < cb || q[i + 3] > q[i + 2])
+                continue;
+            for (k = 0; k < SC_SCAN / 8; k++) {
+                uint64_t pc = q[k], hard = 0, soft = 0, hb = 0;
+
+                if (!is_kva(pc) || pc == sc)
+                    continue;
+                if (kread64(pc + PC_BUFHARD, &hard) || !is_kva(hard) ||
+                    kread64(pc + PC_BUFSOFT, &soft) || !is_kva(soft) ||
+                    kread64(hard + DB_BUF, &hb) || hb != cb)
+                    continue;
+                if (check_dbuf(soft, pc, &buf, &size))
+                    continue;
+                if (kread64(soft + DB_TOTAL, total))
+                    continue;
+                *db = soft;
+                found = 1;
+                break;
+            }
+        }
+    }
+    hb_kunlock();
+    return found;
+}
+
 uaudio_tap *uaudio_tap_open(void)
 {
     uaudio_tap *t;

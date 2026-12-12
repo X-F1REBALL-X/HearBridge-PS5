@@ -270,6 +270,9 @@ struct avcap2_session {
     int rate_done;
     uint64_t nonfinite;
     uaudio_tap *tap;      /* USB headset stream; Avcap2 unused while set */
+    long probe_ms;        /* last look for the USB stream while on stereo */
+    uint64_t probe_db;    /* bufsoft seen last time, 0 = none */
+    uint64_t probe_total; /* its byte counter last time */
 };
 
 int avcap2_probe(void)
@@ -440,6 +443,44 @@ void avcap2_session_close(avcap2_session *s)
     free(s);
 }
 
+/* On the stereo mix: every 2 s look for the USB stream. It counts as back
+ * when the same bufsoft was seen last time and its counter moved since. */
+static void probe_usb(avcap2_session *s, long now)
+{
+    uint64_t db = 0, total = 0;
+    uaudio_tap *tap;
+
+    if (now - s->probe_ms < 2000)
+        return;
+    s->probe_ms = now;
+    if (!uaudio_tap_probe(&db, &total)) {
+        s->probe_db = 0;
+        return;
+    }
+    if (db != s->probe_db || total <= s->probe_total) {
+        s->probe_db = db;
+        s->probe_total = total;
+        return;
+    }
+    s->probe_db = 0;
+    tap = uaudio_tap_open();
+    if (!tap)
+        return;
+    if (s->handle) {
+        s->Stop(s->handle);
+        s->Close(s->handle);
+        s->handle = 0;
+    }
+    if (s->Term)
+        s->Term();
+    free(s->buf);
+    s->buf = NULL;
+    s->tap = tap;
+    log_line("avcap2: switched back to USB headset stream (uaudio0 bufsoft)");
+    diag_set("audio session", "ok (USB 3D audio / bufsoft)");
+    (void)diag_save();
+}
+
 int avcap2_session_usb(const avcap2_session *s)
 {
     return s && s->tap ? 1 : 0;
@@ -460,6 +501,11 @@ int avcap2_session_read_s16(avcap2_session *s, int16_t *out, int max_frames,
         got = uaudio_tap_read_s16(s->tap, out, max_frames, peak_abs);
         if (got >= 0) return got;
         return tap_fallback(s) == 0 ? 0 : -1;
+    }
+    probe_usb(s, now_ms());
+    if (s->tap) {
+        got = uaudio_tap_read_s16(s->tap, out, max_frames, peak_abs);
+        return got >= 0 ? got : 0;
     }
     fill_meta(meta);
     if (!s->logged_first) {

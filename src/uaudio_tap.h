@@ -17,6 +17,10 @@ typedef struct uaudio_tap uaudio_tap;
 /* NULL when there is no uaudio0, its buffer does not look like 48 kHz
  * s16 stereo, or the stream is not running. */
 uaudio_tap *uaudio_tap_open(void);
+
+/* Quiet look for uaudio0 and its bufsoft, no waiting and nothing logged.
+ * 1 = found (*db = bufsoft, *total = its byte counter), 0 = not there. */
+int uaudio_tap_probe(uint64_t *db, uint64_t *total);
 void        uaudio_tap_close(uaudio_tap *t);
 
 /* Same contract as avcap2_session_read_s16: frames read (>0), 0 when
