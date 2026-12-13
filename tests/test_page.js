@@ -56,9 +56,10 @@ const STATUS = { version: '1.1.0', state: 'streaming', connected: 1, device: 'X'
   bitpool: 35, bitpool_min: 2, bitpool_max: 53, per_packet: 8, backlog: 0, stable: 0, queue_ms: 200, detail: '',
   latency: { target_ms: 200, estimate_ms: 187, capture_ms: 21, packet_ms: 11, queue_ms: 20, radio_ms: 5, sink_ms: 130, sink_reported: 1 },
   codec: 'SBC-XQ', codec_pref: 0, codec_avail: 10, eq: { on: 1, db: [6, 3, 0, 0, 0] } };
+const docL = {};
 const ctx = {
   document: { getElementById: el, querySelectorAll: () => [], documentElement: {},
-    createElement(tag) { return mkEl(tag); }, addEventListener() {}, removeEventListener() {}, hidden: false },
+    createElement(tag) { return mkEl(tag); }, addEventListener(t, f) { (docL[t] = docL[t] || []).push(f); }, removeEventListener() {}, hidden: false },
   XMLHttpRequest: XHR, localStorage: { getItem: () => 'en', setItem() {} }, navigator: { language: 'en' },
   location: { search: '' }, confirm: () => true, setInterval() {}, setTimeout(fn) { fn(); return 1; }, clearTimeout() {}, Date, JSON, Math, String, parseInt,
 };
@@ -111,44 +112,50 @@ calls.length = 0; el('lat').value = 150; el('lat').oninput.call(el('lat'));
 check(calls[0] && calls[0].m === 'POST' && calls[0].p === '/api/latency?ms=150', 'page: moving the slider posts the buffer target');
 {
   const main0 = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  const pg2 = html.slice(html.indexOf('id="pg2"'));
-  check(main0.indexOf('id="evlog"') < 0 && main0.slice(main0.indexOf('id="hspanel"')).indexOf('id="fmt"') > 0 &&
+  const pg2 = html.slice(html.indexOf('id="pg2"'), html.indexOf('id="pg3"'));
+  const pg3 = html.slice(html.indexOf('id="pg3"'));
+  check(main0.indexOf('id="evlog"') < 0 && main0.indexOf('id="fmt"') < 0 && !/id="fmt"|id="stats"|id="stidle"/.test(html) &&
     pg2.indexOf('class="card logp"') > 0 && pg2.indexOf('id="evlog"') > 0 && html.indexOf('data-i18n="logEmpty"') > 0,
-    'page: status merged into the Headset panel, log in Connection');
+    'page: Home has no log or format copy; format and log are in Connection');
   const rail = html.slice(html.indexOf('<aside class="rail"'), html.indexOf('</aside>'));
   check(main0.indexOf('id="codecs"') < 0 && pg2.indexOf('class="card conn"') > 0 && pg2.indexOf('id="codecs"') > 0 &&
-        rail.indexOf('id="stop"') > 0 && pg2.indexOf('id="stop"') < 0,
-    'page: adapter, codec and chip are in Connection, Stop is in the side menu');
+        rail.indexOf('id="stop"') < 0 && pg2.indexOf('id="stop"') < 0 && pg3.indexOf('id="stop"') > 0,
+    'page: adapter, codec and chip are in Connection, Stop is in Settings (not pinned in the menu)');
+  check(rail.indexOf('id="langbtn"') < 0 && !/id="langlist"|id="pglang"/.test(html) && pg3.indexOf('id="langpage"') > 0 && pg3.indexOf('id="bkdo"') > 0,
+    'page: Settings has language and backup, the menu has no language popup');
   check(!/id="setbtn"|id="advbtn"|id="advbox"|id="scrim"/.test(html) && /<aside class="rail" id="setm"/.test(html) &&
     html.indexOf('id="setm"') < html.indexOf('<main'), 'page: permanent left menu on every page, no drawer or Details overlay');
 }
 {
   const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  const pg1s = html.slice(html.indexOf('id="pg1"'), html.indexOf('id="pg3"'));
-  const pg2s = html.slice(html.indexOf('id="pg2"'));
+  const pg1s = html.slice(html.indexOf('id="pg1"'), html.indexOf('id="pg4"'));
+  const pg2s = html.slice(html.indexOf('id="pg2"'), html.indexOf('id="pg3"'));
   check(main.indexOf('id="savedlist"') < 0 && main.indexOf('id="devlist"') < 0 &&
         main.indexOf('id="bkdo"') < 0 && main.indexOf('id="gsave"') < 0,
         'page: device lists, game profiles and backup stay in their pages');
   check(main.indexOf('id="eq0"') < 0 && pg1s.indexOf('id="eq0"') > 0 && pg1s.indexOf('id="eq4"') > 0 && pg1s.indexOf('id="eqline"') > 0,
-        'page: the full equalizer (5 bands + curve) is in Sound & games');
+        'page: the full equalizer (5 bands + curve) is in Sound');
   check(pg2s.indexOf('id="chipv"') > 0 && /id="stop" class="red"/.test(html), 'page: connection shows the chip in use, Stop is a red button');
-  const c2 = main.slice(main.indexOf('class="col c2"'));
-  check(main.indexOf('id="hspanel"') > 0 && c2.indexOf('id="sndp"') >= 0 && c2.indexOf('id="gain"') > c2.indexOf('id="sndp"') &&
-        c2.indexOf('id="lat"') > c2.indexOf('id="gain"') && c2.indexOf('class="quick"') > c2.indexOf('id="lat"'),
-        'page: home: headset | sound (volume, latency, quick settings)');
-  check((main.match(/<section class="panel/g) || []).length === 1, 'page: main screen has 1 sound panel');
-  check(/class="dmain" id="dmain"/.test(html) && /id="pgtitle"/.test(html), 'page: pages sit right of the menu with a title');
+  check(main.indexOf('id="hspanel"') > 0 && main.indexOf('id="sndp"') > main.indexOf('id="hspanel"') &&
+        main.indexOf('id="gain"') > main.indexOf('id="sndp"') && main.indexOf('id="gline"') > main.indexOf('id="gain"') &&
+        main.indexOf('id="lat"') < 0 && main.indexOf('class="quick"') < 0,
+        'page: home: headset | volume, running game (no latency, no quick settings)');
+  check((main.match(/id="sndp"/g) || []).length === 1, 'page: main screen has 1 volume card');
+  check(/class="dmain" id="dmain"/.test(html) && !/id="pgtitle"/.test(html) &&
+        ['pg0', 'pg1', 'pg2', 'pg3', 'pg4'].every(p => /^[^>]*><h2 data-i18n="/.test(html.slice(html.indexOf('id="' + p + '"')))),
+        'page: every page starts with its own heading, no shared title bar');
   check(main.indexOf('id="qs"') > 0 && main.indexOf('id="batm"') > 0 && main.indexOf('id="gain"') > 0 && main.indexOf('id="hs"') > 0 &&
-        main.indexOf('id="lat"') > 0 && main.indexOf('id="latv"') > 0 && main.indexOf('id="pr0"') < 0 && main.indexOf('id="qp0"') > 0 &&
-        main.indexOf('id="qnight"') > 0 && main.indexOf('id="gline"') > 0 && pg1s.indexOf('id="pr0"') > 0 && pg1s.indexOf('id="night"') > 0,
-        'page: home has headset switch, battery, volume, latency and quick EQ presets, night mode, game profile');
+        main.indexOf('id="addhs"') > 0 && main.indexOf('id="latv"') < 0 && main.indexOf('id="pr0"') < 0 && !/id="qp\d"/.test(html) &&
+        !/id="qnight"/.test(html) && main.indexOf('id="gline"') > 0 && pg1s.indexOf('id="pr0"') > 0 && pg1s.indexOf('id="night"') > 0,
+        'page: home has headset switch, battery, volume, game line; EQ presets and night mode only in Sound (no copies)');
   check(main.indexOf('id="pk"') < 0 && main.indexOf('id="av"') < 0 && main.indexOf('id="m1"') < 0 && main.indexOf('id="lbar"') < 0 &&
-        main.indexOf('id="fmt"') > 0 && main.indexOf('id="batm"') > 0 && main.indexOf('id="lqv"') > 0,
-        'page: headset shows format, battery, link; counters, AVRCP, peaks and latency breakdown are in Settings');
+        main.indexOf('id="batm"') > 0 && main.indexOf('id="lqv"') < 0 && pg2s.indexOf('id="lqv"') > 0 && !/id="batv"/.test(html),
+        'page: Home shows battery once; link quality, counters, AVRCP, peaks and latency breakdown are in Connection');
   {
-    const pg4 = html.slice(html.indexOf('id="pg2"'));
-    check(/id="tb2"[^>]*><svg[\s\S]*?data-i18n="connection"/.test(html) && !/id="tb4"/.test(html) && pg4.indexOf('id="pk"') > 0 && pg4.indexOf('id="av"') > 0 && pg4.indexOf('id="m2"') > 0 && pg4.indexOf('id="lkeys"') > 0,
-          'page: Connection has the counters, AVRCP, peaks and latency breakdown');
+    const pg4 = html.slice(html.indexOf('id="pg2"'), html.indexOf('id="pg3"'));
+    check(/id="tb2"[^>]*><svg[\s\S]*?data-i18n="connection"/.test(html) && pg4.indexOf('id="pk"') > 0 && pg4.indexOf('id="av"') > 0 && pg4.indexOf('id="m2"') > 0 && pg4.indexOf('id="lkeys"') > 0 &&
+          pg4.indexOf('id="lat"') > 0 && pg4.indexOf('id="latauto"') > 0 && (html.match(/id="lat"/g) || []).length === 1,
+          'page: Connection has the counters, AVRCP, peaks and latency (one slider, next to its breakdown)');
     check(pg4.indexOf('id="chipv"') > 0 && pg4.indexOf('id="latnote"') > 0 && pg4.indexOf('id="fmtd"') > 0 && main.indexOf('id="chipv"') < 0,
           'page: chip, latency hint and full format details live in Settings > Details');
     check(pg4.indexOf('id="adseg"') > 0 && pg4.indexOf('id="adnodes"') > 0 && pg4.indexOf('data-i18n="adapterPick"') > 0 &&
@@ -203,7 +210,7 @@ check(/\.msg\{position:fixed;z-index:(9[1-9]|[1-9]\d\d)/.test(html) && /\.toast\
   check(el('msg').textContent === '', 'page: the reload hint goes away once a press goes through');
   seen.length = 0; el('mute').onclick();
   check(seen.length === 1 && seen[0].t === NEW, 'page: later presses use the new token right away');
-  ['tb0','tb1','tb2','tb3','tbhome'].forEach(id => { if (!el(id).focus) el(id).focus = function () {}; });
+  ['tb0','tb1','tb2','tb3','tb4','tbhome'].forEach(id => { if (!el(id).focus) el(id).focus = function () {}; });
   // streaming: Scan / Add headset do not scan (shared radio with the DualSense), they say why
   const toastLog = []; { let v = ''; Object.defineProperty(el('toast'), 'textContent', { get: () => v, set: (x) => { v = x; if (x) toastLog.push(x); } }); }
   STATUS.state = 'streaming'; STATUS.device = 'Xbox Wireless Headset'; global.hbTest.req('/api/status');
@@ -309,22 +316,63 @@ calls.length = 0; el('adusb').onclick();
 check(calls[0] && calls[0].m === 'POST' && calls[0].p === '/api/adapter?mode=usb' && calls[0].h['X-HB-Token'],
       'page: USB adapter button POSTs /api/adapter?mode=usb with token');
 
+// Log: each line shows when it was logged; lines older than 10 minutes are dimmed
+{
+  const lg = el('evlog');
+  STATUS.events = ['Connected securely', 'Night mode on', 'Saved for Mortal Kombat 1'];
+  STATUS.event_age = [3 * 3600, 700, 5];
+  global.hbTest.req('/api/status');
+  const h = lg.innerHTML, rows = h.split('</div>').filter(x => /<div/.test(x));
+  const tm = rows.map(r => (r.match(/<span class="evt">([^<]*)<\/span>/) || [])[1]);
+  check(rows.length === 3 && tm.every(x => /^\d\d:\d\d$/.test(x || '')), 'page: every log line shows the time it was logged (HH:MM)');
+  const d = new Date(Date.now() - 5000), want = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const d2 = new Date(Date.now() - 6000), want2 = String(d2.getHours()).padStart(2, '0') + ':' + String(d2.getMinutes()).padStart(2, '0');
+  check(tm[2] === want || tm[2] === want2, 'page: the time comes from the age and this device\'s clock');
+  check(/class="[^"]*\bold\b/.test(rows[0]) && /class="[^"]*\bold\b/.test(rows[1]) && !/\bold\b/.test(rows[2]),
+    'page: lines older than 10 minutes are dimmed, recent ones are not');
+  // the same line keeps its time across polls (ages grow by the poll gap, the clock moves with them)
+  STATUS.event_age = [3 * 3600 + 2, 702, 7];
+  global.hbTest.req('/api/status');
+  const tm2 = (lg.innerHTML.match(/<span class="evt">([^<]*)<\/span>/g) || []);
+  check(tm2.length === 3 && tm2[2].indexOf(tm[2]) >= 0, 'page: a line keeps its time between polls');
+  // an older console without event_age: lines show without a time, as before
+  STATUS.event_age = undefined;
+  global.hbTest.req('/api/status');
+  check(!/class="evt"/.test(lg.innerHTML) && /Night mode on/.test(lg.innerHTML) && !/\bold\b/.test(lg.innerHTML),
+    'page: no event_age from an older console: lines show without times');
+  // past a day: date before the time
+  STATUS.event_age = [2 * 86400, 700, 5];
+  global.hbTest.req('/api/status');
+  const times = (lg.innerHTML.match(/<span class="evt">([^<]*)<\/span>/g) || []).map(x => x.replace(/<[^>]+>/g, ''));
+  const days = lg.innerHTML.match(/<div class="evday">[^<]+<\/div>/g) || [];
+  check(times.length === 3 && times.every(x => /^\d\d:\d\d$/.test(x)) && days.length === 2 && lg.innerHTML.indexOf('evday') < lg.innerHTML.indexOf('Connected'),
+    'page: a log covering two days gets a date heading per day; times stay HH:MM');
+  STATUS.event_age = [700, 5];
+  STATUS.events = ['Night mode on', 'Saved for Mortal Kombat 1'];
+  global.hbTest.req('/api/status');
+  const nowH = new Date().getHours() * 3600 + new Date().getMinutes() * 60;
+  check(nowH < 800 || !/evday/.test(lg.innerHTML), 'page: a log from today alone has no date heading');
+  check(/\.evt\{[^}]*direction:ltr/.test(html) && /\[dir=rtl\] \.evt\{/.test(html), 'page: log times read left to right in Arabic, gap on the correct side');
+  STATUS.events = []; STATUS.event_age = [];
+  global.hbTest.req('/api/status');
+}
+
 // battery: level when the headset reports it, "—" when it does not
 STATUS.battery = { status: '', level: -1 };
 global.hbTest.req('/api/status');
-check(el('batv').innerHTML === '-', 'page: battery shows "-" when unknown');
+check(el('batm').innerHTML === '-', 'page: battery shows "-" when unknown');
 STATUS.battery = { status: 'low', level: 20, pct: -1, none: 0 };
 global.hbTest.req('/api/status');
-check(/Low/.test(el('batv').innerHTML) && !/calc\(/.test(el('batv').innerHTML), 'page: AVRCP only: state text, no fake percent gauge');
+check(/Low/.test(el('batm').innerHTML) && !/calc\(/.test(el('batm').innerHTML), 'page: AVRCP only: state text, no fake percent gauge');
 STATUS.battery = { status: 'ok', level: 60, pct: -1, none: 0 };
 global.hbTest.req('/api/status');
-check(/OK/.test(el('batv').innerHTML) && !/60/.test(el('batv').innerHTML), 'page: AVRCP "ok" is not shown as 60%');
+check(/OK/.test(el('batm').innerHTML) && !/60/.test(el('batm').innerHTML), 'page: AVRCP "ok" is not shown as 60%');
 STATUS.battery = { status: '', level: -1, pct: 70, none: 0 };
 global.hbTest.req('/api/status');
-check(/calc\(70%/.test(el('batv').innerHTML) && />70%</.test(el('batv').innerHTML), 'page: HFP percent with gauge');
+check(/calc\(70%/.test(el('batm').innerHTML) && />70%</.test(el('batm').innerHTML), 'page: HFP percent with gauge');
 STATUS.battery = { status: '', level: -1, pct: 8, none: 0 };
 global.hbTest.req('/api/status');
-check(/bat crit/.test(el('batv').innerHTML), 'page: HFP low percent is red');
+check(/bat crit/.test(el('batm').innerHTML), 'page: HFP low percent is red');
 STATUS.battery = { status: '', level: -1, pct: -1, none: 1 };
 global.hbTest.req('/api/status');
 check(/Not shown by this headset/.test(el('batm').innerHTML), 'page: nothing reported: "Not shown by this headset"');
@@ -377,7 +425,7 @@ check(/ASTRO BOT \(from WF-1000XM6\)/.test(el('gltxt').textContent), 'page: says
 }
 check(/act\('\/api\/game\?do=5&id='/.test(html) && /act\('\/api\/game\?do=4&id='/.test(html) && /gameHsRemoveConfirm/.test(html),
   'page: pick (use now) and delete per headset');
-check(/@media \(max-width:560px\)\{button\.gup\{flex:1 1 100%/.test(html) && /button\.gup\{[^}]*min-height:2\.6rem[^}]*white-space:nowrap/.test(html),
+check(/@media \(max-width:420px\)\{[\s\S]*?button\.gup\{margin:[^}]*width:100%\}/.test(html) && /button\.gup\{[^}]*white-space:nowrap/.test(html),
   'page: Update Game Profile is a big button that wraps to its own line on phones');
 check(el('gsave').disabled === true, 'page: Settings Update Game Profile is grey too while nothing changed');
 STATUS.game.dirty = 1; global.hbTest.req('/api/status');
@@ -413,9 +461,16 @@ check(/toast\(t\('battToast'\)\.replace\('%s',ba\.level\)\)/.test(html) && /hb_b
 // merged latency slider: "Latency" label, ms value next to it, meter under it
 {
   const m = html.match(/<div class="latm">([\s\S]*?)<div class="lkeys"/)[1];
-  const lp = html.slice(html.indexOf('class="latp latin"'));
-  check(lp.indexOf('data-i18n="latency"') > 0 && m.indexOf('id="lat"') < m.indexOf('id="latv"') && m.indexOf('id="latt"') > m.indexOf('id="lat"'),
-    'page: Latency (in Connection), slider with its ms value, live meter under it');
+  const lp = html.slice(html.indexOf('class="card latp latin"'));
+  check(html.indexOf('class="card latp latin"') > html.indexOf('id="pg2"') && lp.indexOf('data-i18n="latency"') > 0 &&
+    m.indexOf('id="lat"') < m.indexOf('id="latv"') && m.indexOf('id="latt"') > m.indexOf('id="lat"') && m.indexOf('id="latauto"') < m.indexOf('id="lat"'),
+    'page: Latency (in Connection), Auto + slider with its ms value, estimate and breakdown under it');
+  check(/\$\('lat'\)\.onkeydown=function\(e\)\{[^}]*k==37\|\|k==40\?-10:k==39\|\|k==38\?10:0/.test(html),
+    'page: D-pad left/right moves the latency slider 10 ms per press');
+  calls.length = 0; el('lat').value = 200; el('lat').onkeydown.call(el('lat'), { keyCode: 37, preventDefault() {} });
+  check(calls[0] && calls[0].m === 'POST' && calls[0].p === '/api/latency?ms=190' && calls[0].h['X-HB-Token'], 'page: D-pad left on latency posts 10 ms less');
+  calls.length = 0; el('lat').value = 400; el('lat').onkeydown.call(el('lat'), { keyCode: 39, preventDefault() {} });
+  check(!calls.some(c => /latency\?ms=4[1-9]\d/.test(c.p)), 'page: D-pad right never goes past 400 ms');
   check(!/llseg|latMode|\/api\/lowlat/.test(html), 'page: no separate low latency mode');
 }
 {
@@ -438,21 +493,34 @@ check(/src="\/api\/gameicon\?id='\+encodeURIComponent\(id\)/.test(html) && /oner
   /<i>'\+esc\(L\)/.test(html) && /id="glist"/.test(html), 'page: games show the console icon, letter tile when missing');
 check(/act\('\/api\/game\?do=3&id='\+encodeURIComponent\(id\)\)/.test(html) && /gListSig/.test(html), 'page: saved games list, remove by id, redrawn only on change');
 {
-  const bc = (html.match(/class="band" style="--c:var\(--(\w+)\)"/g) || []).map(x => x.replace(/.*--(\w+)\).*/, '$1'));
-  check(bc.length === 5 && new Set(bc).size === 5 && /EQCOL=\['#ff6a2b','#ffb23d','#c8ff3d','#3dd8ff','#ff7ad9'\]/.test(html),
-    'page: each EQ band has its own color (slider, fill, value)');
-  check(/\.v2 \.shell\{[^}]*grid-template-columns:16\.7rem minmax\(0,1fr\)/.test(html) && /\.v2 \.cols\{[^}]*grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/.test(html), 'page: TV: menu column, pages in two columns');
+  check(!/class="band" style=/.test(html) && /EQCOL=\['#8fd46a','#8fd46a','#8fd46a','#8fd46a','#8fd46a'\]/.test(html) && !/linearGradient/.test(html),
+    'page: the equalizer uses the one accent color (bands, curve)');
+  const css = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+  check(/@media \(min-width:900px\)\{[\s\S]*?\.rail\{position:static;width:14rem/.test(css) &&
+        /@media \(min-width:700px\)\{\s*\.cols\{grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)\}/.test(css) &&
+        /\.rail\{position:fixed;[^}]*bottom:0/.test(css), 'page: phone: bottom menu, one column; tablet: two columns; TV: side menu');
+  check(!/!important/.test(css.replace('[hidden],.hid{display:none!important}', '')) && !/\.v2/.test(html),
+    'page: one style layer (no v2 overrides, no !important beyond [hidden])');
+  const tokens = css.slice(css.indexOf(':root{'), css.indexOf('}', css.indexOf(':root{')));
+  const body = css.slice(css.indexOf('}', css.indexOf(':root{')));
+  check(/--acc:#8fd46a/.test(tokens) && /--bad:#f06464/.test(tokens) &&
+        (body.match(/#[0-9a-f]{6}\b/gi) || []).every(c => /^#fff(fff)?$/i.test(c)),
+    'page: colors come from the tokens (one accent, one danger), none hard-coded in the rules');
 }
 {
-  const pg1 = html.slice(html.indexOf('id="pg1"'), html.indexOf('id="pg3"'));
-  check((html.match(/id="tb\d"/g) || []).length === 4 && pg1.indexOf('id="gsave"') > 0 && pg1.indexOf('id="tone"') > 0,
-    'page: settings has 4 categories, games live in Sound & games');
+  const pg1 = html.slice(html.indexOf('id="pg1"'), html.indexOf('id="pg4"'));
+  const pg4 = html.slice(html.indexOf('id="pg4"'), html.indexOf('id="pg2"'));
+  check((html.match(/id="tb\d"/g) || []).length === 5 && pg4.indexOf('id="gsave"') > 0 && pg4.indexOf('id="glist"') > 0 && pg1.indexOf('id="tone"') > 0,
+    'page: 5 pages besides Home, games have their own page');
+  const order = ['tbhome', 'tb0', 'tb1', 'tb4', 'tb2', 'tb3'].map(id => html.indexOf('id="' + id + '"'));
+  check(order.every((p, i) => p > 0 && (i === 0 || p > order[i - 1])), 'page: menu order Home, Headsets, Sound, Games, Connection, Settings');
 }
-// settings button: inset from the corner, big hit area, closed drawer never takes clicks
-check(/\.v2 \.rail \.tabs button\{[^}]*min-height:/.test(html) && /\.v2\.wrap\{height:100vh;max-height:100vh;overflow:hidden!important/.test(html) && /\.v2 \.pages\{[^}]*overflow:hidden/.test(html),
-    'page: TV menu buttons are big and pages never scroll');
-check(/html\{font-size:16px;font-size:clamp\(12px,1\.65vh,44px\)!important;font-size:clamp\(12px,min\(1\.65vh,\.95vw\),44px\)!important\}/.test(html),
+check(/@media \(min-width:900px\)\{[\s\S]*?\.tabs button\{[^}]*min-height:3\.25rem/.test(html) && /\.view\{[^}]*overflow-y:auto/.test(html),
+    'page: TV menu buttons are big; the page area scrolls, the menu stays put');
+check(/html\{font-size:15px;font-size:clamp\(15px,\.95vw,26px\)\}/.test(html),
     'page: text scales with the screen (720p to 4K)');
+check(/button:focus,input:focus,a:focus,select:focus\{outline:3px solid #fff;outline-offset:2px\}/.test(html) && !/button:focus\{transform/.test(html),
+    'page: one focus ring for the D-pad, no zoom on focus');
 check(/getGamepads/.test(html) && /buttons\[9\]/.test(html) && /ContextMenu/.test(html), 'page: Options / menu key opens Settings');
 // just-left headset that will not answer pages: ask for a power cycle (state chip)
 STATUS.why = 'powercycle'; STATUS.state = 'disconnected';
@@ -460,26 +528,74 @@ global.hbTest.req('/api/status');
 check(/Turn the headset off and on to reconnect/.test(el('state').textContent), 'page: power cycle hint when a just-left headset does not answer');
 STATUS.why = ''; STATUS.state = 'streaming';
 global.hbTest.req('/api/status');
-check(/\.by\{color:#fff;/.test(html), 'page: credit line under the name is white');
+check(/<span class="by">by X-F1REBALL-X<\/span>/.test(html), 'page: credit line under the name');
 // Home category replaces the Close button
 check(!/id="setclose"/.test(html) && /<nav class="tabs" id="tabs">\n<button type="button" class="home on" id="tbhome"/.test(html) && /\$\('tbhome'\)\.onclick=setClose/.test(html),
     'page: Home at the top of the settings menu goes back home, no Close button');
-el('tbhome').onclick(); global.hbTest.draw && global.hbTest.draw(); check(['tb0','tb1','tb2','tb3'].every(function (k) { return el(k).className === ''; }) && el('tbhome').className === 'home on', 'page: on Home only Home is highlighted, also after a redraw');
+el('tbhome').onclick(); global.hbTest.draw && global.hbTest.draw(); check(['tb0','tb1','tb2','tb3','tb4'].every(function (k) { return el(k).className === ''; }) && el('tbhome').className === 'home on', 'page: on Home only Home is highlighted, also after a redraw');
 el('tb1').onclick(); check(el('setm').className === 'rail show' && el('home').className === 'grid hid' && el('dmain').className === 'dmain show' && el('pg1').className === 'pg on' && el('tb1').className === 'on' && el('tb0').className === '' && el('tbhome').className === 'home', 'page: a menu item opens its page, only it is highlighted');
 el('tbhome').onclick(); check(el('home').className === 'grid' && el('dmain').className === 'dmain' && el('tbhome').className === 'home on' && el('tb1').className === '', 'page: Home goes back to the main page, only Home is highlighted');
-calls.length = 0; el('qp1').onclick(); check(calls[0] && /^\/api\/eq\?/.test(calls[0].p), 'page: quick Bass boost sets the EQ like the full preset');
-calls.length = 0; el('qnight').onclick(); check(calls[0] && /^\/api\/night\?on=[01]$/.test(calls[0].p), 'page: quick Night mode toggles night mode');
+el('tb4').onclick(); check(el('pg4').className === 'pg on' && el('tb4').className === 'on' && el('pg1').className === 'pg', 'page: the Games menu item opens the Games page');
+el('glopen').onclick(); check(el('pg4').className === 'pg on' && el('tb4').className === 'on', 'page: the running-game line on Home opens Games');
+el('tb3').onclick(); check(el('pg3').className === 'pg on' && el('tb3').className === 'on', 'page: the Settings menu item opens Settings (backup, language, stop)');
+el('tbhome').onclick();
 {
   const mainEq = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
-  const advEq = html.slice(html.indexOf('id="pg1"'), html.indexOf('id="pg3"'));
-  check(mainEq.indexOf('id="mute"') < mainEq.indexOf('id="gain"') && mainEq.indexOf('id="gain"') < mainEq.indexOf('id="hs"') &&
-    mainEq.indexOf('id="hs"') < mainEq.indexOf('id="lat"') &&
+  const advEq = html.slice(html.indexOf('id="pg1"'), html.indexOf('id="pg4"'));
+  check(mainEq.indexOf('id="gain"') < mainEq.indexOf('id="hs"') && mainEq.indexOf('id="hs"') < mainEq.indexOf('id="mute"') &&
     advEq.indexOf('id="eqon"') > 0 && advEq.indexOf('id="pr0"') > 0 && advEq.indexOf('id="night"') > 0 &&
     advEq.indexOf('id="eqon"') < advEq.indexOf('id="pr0"') && advEq.indexOf('id="pr0"') < advEq.indexOf('id="night"'),
-    'page: main Sound: mute, volume, latency; Sound & games: EQ then night mode');
+    'page: Home volume card: volume then mute; Sound: EQ then night mode');
 }
 check(/@font-face\{font-family:"HB Inter";src:url\(\/font\.woff2\)/.test(html) && /font:1rem\/1\.35 "HB Inter","Bahnschrift"/.test(html) &&
-  /\.brand h1\{font-family:"Bahnschrift"/.test(html) && !/https?:\/\/[^"']*\.(woff2?|ttf)/.test(html), 'page: local Inter font with system fallback, title keeps its font');
+  !/font-family:"Bahnschrift"/.test(html) && !/https?:\/\/[^"']*\.(woff2?|ttf)/.test(html), 'page: local Inter font with system fallback, one font family for everything');
+{
+  const key = (target) => (docL.keydown || []).forEach(f => f({ key: 'Escape', keyCode: 27, target, preventDefault() {} }));
+  el('tb0').onclick();
+  key({ tagName: 'INPUT', type: 'text' });
+  check(el('pg0').className === 'pg on' && el('home').className === 'grid hid', 'page: Escape while typing in a field (rename) stays on the page');
+  key({ tagName: 'INPUT', type: 'range' });
+  check(el('home').className === 'grid' && el('dmain').className === 'dmain' && el('tbhome').className === 'home on', 'page: Escape anywhere else still goes back to Home');
+}
+{
+  // Blocked devices: names (default none), block with a name, rename endpoint.
+  STATUS.blocked = [{ addr: 'AA:BB:CC:DD:EE:01', auto: 0, name: '' },
+    { addr: 'AA:BB:CC:DD:EE:02', auto: 1, name: 'Pad "1" <b>' }];
+  calls.length = 0;
+  el('blkaddr').value = 'aa-bb-cc-dd-ee-03';
+  el('blkname').value = '  Kid & co  ';
+  el('blkadd').onclick();
+  const post = calls.find(c => c.m === 'POST');
+  check(post && post.p === '/api/block?on=1&addr=AA:BB:CC:DD:EE:03&name=Kid%20%26%20co' && post.h['X-HB-Token'],
+    'page: Block sends the typed name, trimmed and encoded');
+  check(el('blkaddr').value === '' && el('blkname').value === '', 'page: Block clears the address and name fields');
+  const bl = el('blklist').innerHTML;
+  check(/<b>AA:BB:CC:DD:EE:01<\/b>/.test(bl), 'page: a blocked device without a name shows its address (default is no name)');
+  check(/Pad &quot;1&quot; &lt;b&gt;/.test(bl) && !/Pad "1" <b>/.test(bl) && /class="addr">AA:BB:CC:DD:EE:02</.test(bl),
+    'page: a named blocked device shows the name (escaped) and its address under it');
+  check((bl.match(/data-bnren="/g) || []).length === 2 && (bl.match(/data-unblock="/g) || []).length === 2,
+    'page: every blocked device has a rename and an Unblock button');
+  calls.length = 0;
+  el('blkaddr').value = 'AA:BB:CC:DD:EE:04';
+  el('blkname').value = '';
+  el('blkadd').onclick();
+  check(calls.some(c => c.m === 'POST' && c.p === '/api/block?on=1&addr=AA:BB:CC:DD:EE:04'), 'page: Block without a name sends no name');
+  delete STATUS.blocked;
+}
+check(/\/api\/blockname\?addr='\+a\+'&name='\+encodeURIComponent\(v\)/.test(html) && /data-bnsave=/.test(html) && /data-bncancel=/.test(html),
+  'page: blocked-device rename saves through /api/blockname (empty clears the name)');
+{
+  // Log: opens at the newest line unless the user scrolled up to read older ones
+  const lg = el('evlog');
+  lg.hbFollow = true; lg.scrollHeight = 900; lg.scrollTop = 0;
+  el('tb2').onclick();
+  check(lg.scrollTop === 900, 'page: opening Connection shows the newest log line');
+  lg.hbFollow = false; lg.scrollTop = 120;
+  el('tb2').onclick();
+  check(lg.scrollTop === 120, 'page: a log the user scrolled up stays where they left it');
+  check(/id="evlog" tabindex="0" role="log"/.test(html) && /\.evlog\{max-height:16rem;overflow-y:auto;overflow-wrap:break-word/.test(html),
+    'page: log is a capped, focusable scroll box that wraps long words');
+}
 check(/data-rename="1"/.test(html) && /class="renin"/.test(html) && /\/api\/rename\?addr=/.test(html) &&
   /!e\.isComposing&&k!==229/.test(html),
   'page: inline device rename UI + IME-safe Enter handling present');
