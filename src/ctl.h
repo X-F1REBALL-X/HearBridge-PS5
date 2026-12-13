@@ -86,6 +86,7 @@ typedef struct {
 #define HB_EVENT_N   14
 #define HB_EVENT_LEN 80
     char events[HB_EVENT_N][HB_EVENT_LEN]; /* last codec switches / disconnects */
+    long event_t[HB_EVENT_N]; /* monotonic second each line was last logged */
     int event_n;
     unsigned cmd_seq;      /* bumped by the web thread for each select.txt command */
     /* headset extras (stream loop -> web) */
@@ -154,6 +155,12 @@ void ctl_clear_link(hb_ctl *c, int drop_device);
 void ctl_event(hb_ctl *c, const char *line);
 /* Same, caller already holds the lock. */
 void ctl_event_locked(hb_ctl *c, const char *line);
+/* Ages of the logged lines, oldest first, in seconds before now_s (a
+ * monotonic second, as ctl_mono_s gives): "[120,4,0]". Same order and count
+ * as the events array; ages, not clock times, so a wrong console clock does
+ * not matter. Length written, or -1 if it does not fit. Lock held by the caller. */
+int ctl_event_ages_locked(const hb_ctl *c, long now_s, char *out, int cap);
+long ctl_mono_s(void);
 /* Seconds since HearBridge started. */
 long ctl_uptime_s(const hb_ctl *c);
 #define CTL_LOCK(c)   pthread_mutex_lock(&(c)->mu)

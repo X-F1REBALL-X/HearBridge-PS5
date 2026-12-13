@@ -133,7 +133,7 @@ static int is_write_path(const char *path)
         "/api/select", "/api/forget", "/api/scan", "/api/reconnect", "/api/volume",
         "/api/headset", "/api/mute", "/api/tone", "/api/connect", "/api/disconnect",
         "/api/stop", "/api/reset", "/api/latency", "/api/codec", "/api/eq", "/api/clean", "/api/night",
-        "/api/hci", "/api/game", "/api/backup", "/api/backup-delete", "/api/restore", "/api/keyvol", "/api/block",
+        "/api/hci", "/api/game", "/api/backup", "/api/backup-delete", "/api/restore", "/api/keyvol", "/api/block", "/api/blockname",
         "/api/adapter", "/api/rename", "/api/autoconnect",
     };
     size_t i;
@@ -144,7 +144,7 @@ static int is_write_path(const char *path)
 
 static int status_json(hb_ctl *c, char *o, int max)
 {
-    char dev[140], st[70], url[140], det[200], why[40], ev[2400], cid[2][8], gname[100], gfrom[70];
+    char dev[140], st[70], url[140], det[200], why[40], ev[2400], eage[HB_EVENT_N * 12 + 4], cid[2][8], gname[100], gfrom[70];
     char pref[20], adpref[48];
     char ua_name[96];
     char ua_sony[96];
@@ -189,6 +189,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         gl[gn] = ']';
         gl[gn + 1] = 0;
     }
+    if (ctl_event_ages_locked(c, ctl_mono_s(), eage, (int)sizeof eage) < 0) strcpy(eage, "[]");
     ev[0] = '[';
     en = 1;
     for (ei = 0; ei < c->event_n && ei < HB_EVENT_N; ei++) {
@@ -254,7 +255,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         "\"battery\":{\"status\":\"%s\",\"level\":%d,\"pct\":%d,\"src\":\"%s\",\"none\":%d},\"hs_moves\":%d,"
         "\"link\":{\"score\":%d,\"rssi\":%d,\"lq\":%d,\"drops_min\":%d},"
         "\"night\":{\"on\":%d,\"db10\":%d},\"batt_alert\":{\"level\":%d,\"seq\":%u},\"rest_watch\":%d,\"usb_audio\":%d,\"usb_audio_name\":\"%s\",\"usb_sony\":%d,\"usb_esp\":%d,\"usb_sony_name\":\"%s\",\"usb_esp_name\":\"%s\",\"key_vol\":%d,\"auto_connect\":%d,"
-        "\"game\":{\"avail\":%d,\"id\":\"%s\",\"name\":\"%s\",\"profile\":%d,\"active\":%d,\"exact\":%d,\"from\":\"%s\",\"dirty\":%d,\"saved\":%s},\"events\":%s}",
+        "\"game\":{\"avail\":%d,\"id\":\"%s\",\"name\":\"%s\",\"profile\":%d,\"active\":%d,\"exact\":%d,\"from\":\"%s\",\"dirty\":%d,\"saved\":%s},\"events\":%s,\"event_age\":%s}",
         c->version, c->token, !strcmp(c->state, "streaming"), det, why, st, dev, url, c->gain_pct, c->muted, c->tone, c->paused,
         c->hs_volume, c->avrcp & 1, (c->avrcp >> 1) & 1, (c->avrcp >> 2) & 1, (c->avrcp >> 3) & 1,
         c->pkts, c->frames, c->empty_reads, c->peak_milli / 1000.0,
@@ -277,7 +278,7 @@ static int status_json(hb_ctl *c, char *o, int max)
         c->batt_pct < 0 ? "" : c->batt_src == 1 ? "hf" : c->batt_src == 2 ? "apple" : "", c->batt_none, c->hs_moves,
         c->link_score, c->link_rssi == 127 ? 0 : c->link_rssi, c->link_lq, c->drops_min,
         c->night, c->night_db10, c->batt_alert, c->batt_alert_seq, c->rest_watch, c->usb_audio, ua_name, c->usb_sony, c->usb_esp, ua_sony, ua_esp, c->key_vol, c->auto_connect,
-        c->game_avail, c->game_id, gname, c->game_profile, c->game_active, c->game_exact, gfrom, c->game_dirty, gl, ev);
+        c->game_avail, c->game_id, gname, c->game_profile, c->game_active, c->game_exact, gfrom, c->game_dirty, gl, ev, eage);
 }
 
 /* The reply does not fit the buffer: say so in the log and answer 500,
@@ -753,20 +754,33 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
         return respond(out, max, 200, "application/json", dj, n);
     }
     if (!strcmp(path, "/api/blocked")) {
-        /* #34 blocklist: {"blocked":[{"addr":..,"auto":0|1}]} */
-        char bj[1200];
+        /* #34 blocklist: {"blocked":[{"addr":..,"auto":0|1,"name":".."}]} */
+        char bj[HB_BLOCK_MAX * (64 + 2 * HB_BLOCK_NAME) + 32];
         int n = hb_block_json(bj, (int)sizeof bj);
         if (n < 0) return respond(out, max, 500, "application/json", "{\"error\":\"list\"}", 16);
         return respond(out, max, 200, "application/json", bj, n);
     }
     if (!strcmp(path, "/api/block")) {
-        /* addr=XX:XX:XX:XX:XX:XX&on=1 blocks, on=0 unblocks (saved at once). */
+        /* addr=XX:XX:XX:XX:XX:XX&on=1[&name=..] blocks, on=0 unblocks (saved at once). */
         unsigned char ba[6];
+        char bn[3 * HB_BLOCK_NAME];
         const char *a = q ? strstr(q, "addr=") : NULL;
         if (!a || !hb_block_parse(a + 5, ba) || !query_int(q, "on", &v))
             return respond(out, max, 400, "application/json", "{\"error\":\"bad\"}", 15);
-        if (!(v ? hb_block_add(ba) : hb_block_remove(ba)))
+        if (!query_str_dec(q, "name", bn, sizeof bn)) bn[0] = 0;
+        if (!(v ? hb_block_add_named(ba, bn) : hb_block_remove(ba)))
             return respond(out, max, 409, "application/json", "{\"error\":\"full or not saved\"}", 29);
+        return respond(out, max, 200, "application/json", "{\"ok\":1}", 8);
+    }
+    if (!strcmp(path, "/api/blockname")) {
+        /* addr=XX:XX:XX:XX:XX:XX&name=.. names a blocked device ("" clears it). */
+        unsigned char ba[6];
+        char bn[3 * HB_BLOCK_NAME];
+        const char *a = q ? strstr(q, "addr=") : NULL;
+        if (!a || !hb_block_parse(a + 5, ba) || !query_str_dec(q, "name", bn, sizeof bn))
+            return respond(out, max, 400, "application/json", "{\"error\":\"bad\"}", 15);
+        if (!hb_block_rename(ba, bn))
+            return respond(out, max, 404, "application/json", "{\"error\":\"not blocked\"}", 23);
         return respond(out, max, 200, "application/json", "{\"ok\":1}", 8);
     }
     if (!strcmp(path, "/api/select") || !strcmp(path, "/api/forget") ||

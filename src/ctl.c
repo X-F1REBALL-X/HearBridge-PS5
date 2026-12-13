@@ -16,6 +16,7 @@ static long mono_s(void)
 }
 
 long ctl_uptime_s(const hb_ctl *c) { return mono_s() - c->t0_s; }
+long ctl_mono_s(void) { return mono_s(); }
 
 hb_ctl g_ctl;
 
@@ -140,14 +141,35 @@ void ctl_clear_link(hb_ctl *c, int drop_device)
 void ctl_event_locked(hb_ctl *c, const char *line)
 {
     if (!c || !line || !line[0]) return;
-    /* skip an exact repeat of the last line (noisy reconnect / status spam) */
-    if (c->event_n > 0 && !strcmp(c->events[c->event_n - 1], line)) return;
+    /* an exact repeat of the last line (noisy reconnect / status spam) is not
+     * added again; its time moves on, so it shows when it last happened */
+    if (c->event_n > 0 && !strcmp(c->events[c->event_n - 1], line)) {
+        c->event_t[c->event_n - 1] = mono_s();
+        return;
+    }
     if (c->event_n >= HB_EVENT_N) {
         memmove(c->events[0], c->events[1], sizeof c->events[0] * (HB_EVENT_N - 1));
+        memmove(c->event_t, c->event_t + 1, sizeof c->event_t[0] * (HB_EVENT_N - 1));
         c->event_n = HB_EVENT_N - 1;
     }
     snprintf(c->events[c->event_n], sizeof c->events[0], "%s", line);
+    c->event_t[c->event_n] = mono_s();
     c->event_n++;
+}
+
+int ctl_event_ages_locked(const hb_ctl *c, long now_s, char *out, int cap)
+{
+    int i, n;
+    if (!c || !out || cap < 3) return -1;
+    n = snprintf(out, (size_t)cap, "[");
+    for (i = 0; i < c->event_n && i < HB_EVENT_N; i++) {
+        long age = now_s - c->event_t[i];
+        if (age < 0) age = 0;
+        n += snprintf(out + n, (size_t)(cap - n), "%s%ld", i ? "," : "", age);
+        if (n >= cap - 1) return -1;
+    }
+    n += snprintf(out + n, (size_t)(cap - n), "]");
+    return n < cap ? n : -1;
 }
 
 void ctl_event(hb_ctl *c, const char *line)

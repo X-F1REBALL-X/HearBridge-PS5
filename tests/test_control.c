@@ -295,6 +295,14 @@ int main(int argc, char **argv)
     get(&c, "/api/status");
     CHECK(strstr(out, "\"xq_low\":0") && strstr(out, "switch: now SBC") && strstr(out, "stream: link dropped"),
           "status: recent codec switch and disconnect");
+    c.event_t[0] -= 90;                         /* the first line was 90 s ago */
+    get(&c, "/api/status");
+    {
+        const char *ea = strstr(out, "\"event_age\":[");
+        long a0 = -1, a1 = -1;
+        CHECK(ea && sscanf(ea, "\"event_age\":[%ld,%ld]", &a0, &a1) == 2 && a0 >= 90 && a0 <= 92 && a1 >= 0 && a1 <= 2,
+              "status: event_age gives each log line's age in seconds, oldest first");
+    }
     c.xq_low = 1;
     get(&c, "/api/status");
     CHECK(strstr(out, "\"xq_low\":1"), "status: low SBC-XQ note flag");
