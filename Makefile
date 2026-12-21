@@ -15,7 +15,7 @@ VERSION := $(shell sed -n 's/^\#define HEARBRIDGE_VERSION "\(.*\)"/\1/p' src/ver
 
 BUILD := build
 
-.PHONY: all ps5 send clean test test-sbc test-lhdc test-dump test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log rtl-fw
+.PHONY: all ps5 send clean test test-sbc test-lhdc test-dump test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log test-aac rtl-fw
 
 all: ps5
 
@@ -41,6 +41,11 @@ test-sbc:
 
 # LHDC v5: capability bytes + encoder bitstream + 2-byte LHDC media header.
 LHDC_SRCS := $(wildcard src/third_party/lhdcv5/src/*.c)
+
+# MPEG-2,4 AAC-LC: VisualOn vo-aacenc (Apache-2.0), fixed-point, no libm.
+VOAAC := src/third_party/vo-aacenc
+VOAAC_SRCS := $(wildcard $(VOAAC)/aacenc/src/*.c) $(wildcard $(VOAAC)/aacenc/basic_op/*.c) $(VOAAC)/common/cmnMemory.c
+VOAAC_INC := -I$(VOAAC)/aacenc/inc -I$(VOAAC)/aacenc/basic_op -I$(VOAAC)/common/include
 test-lhdc:
 	@mkdir -p $(BUILD)/host
 	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
@@ -136,7 +141,19 @@ rtl-fw:
 
 # Every host test runs, even after one fails; the failures are listed at the
 # end and make test fails if there was any.
-TESTS := test-sbc test-lhdc test-dump test-ldac test-ldac-enc test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
+test-aac:
+	@mkdir -p $(BUILD)/host/voaac
+	@for f in $(VOAAC_SRCS); do \
+		cc -std=c11 -w -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
+		   '-D__unused=__attribute__((__unused__))' $(VOAAC_INC) \
+		   -c $$f -o $(BUILD)/host/voaac/$$(basename $$f .c).o || exit 1; \
+	done
+	cc -std=c11 -Wall -Wextra -O2 -Isrc -Isrc/a2dp $(VOAAC_INC) \
+		tests/test_aac.c src/a2dp/aac.c src/a2dp/aac_enc.c $(BUILD)/host/voaac/*.o \
+		-o $(BUILD)/host/test_aac
+	$(BUILD)/host/test_aac
+
+TESTS := test-sbc test-aac test-lhdc test-dump test-ldac test-ldac-enc test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
 
 test:
 	@failed=""; for t in $(TESTS); do $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; done; \
