@@ -9,6 +9,7 @@
 typedef struct {
     long last_drops;      /* dropped counter at the last sample */
     long t_last;          /* ms of the last sample, 0 = none */
+    long acc;             /* leaky drop accumulator (drops x1000 over ~TAU) */
     int drops_x10;        /* smoothed drops per minute x10 */
 } hb_linkq;
 
