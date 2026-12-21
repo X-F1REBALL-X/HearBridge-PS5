@@ -1,0 +1,76 @@
+name: Attach payloads.json to Release
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (leave empty for latest)
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  attach-payloads-json:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate and upload payloads.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          TAG="${EVENT_TAG:-$INPUT_TAG}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName')
+          fi
+
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,publishedAt,assets > release.json
+          ELF_NAME=$(python3 -c 'import json; rel=json.load(open("release.json")); print(next((a["name"] for a in rel["assets"] if a["name"].endswith(".elf")), ""))')
+          if [ -z "$ELF_NAME" ]; then
+            echo "No .elf asset found on $TAG, skipping"
+            exit 0
+          fi
+
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ELF_NAME" --clobber
+          SHA=$(sha256sum "$ELF_NAME" | awk '{print $1}')
+
+          python3 - "$SHA" "$ELF_NAME" << 'PY'
+          import json, sys
+
+          sha, elf_name = sys.argv[1], sys.argv[2]
+          rel = json.load(open("release.json"))
+          tag = rel["tagName"]
+          pub = (rel.get("publishedAt") or "")[:10]
+          elf_asset = next(a for a in rel["assets"] if a["name"] == elf_name)
+
+          data = {
+              "name": "HearBridge PS5",
+              "payloads": [
+                  {
+                      "id": "hearbridge-ps5",
+                      "name": "HearBridge",
+                      "filename": elf_asset["name"],
+                      "url": elf_asset["url"],
+                      "version": tag,
+                      "last_update": pub,
+                      "description": "Stream PS5 audio to Bluetooth headphones and speakers over the internal Bluetooth chip or a USB Bluetooth dongle, with live USB 3D audio and web UI on port 8090.",
+                      "category": "Audio & Media",
+                      "checksum": sha,
+                      "author": "X-F1REBALL-X",
+                      "source": "https://github.com/X-F1REBALL-X/HearBridge-PS5",
+                      "details_url": "https://github.com/X-F1REBALL-X/HearBridge-PS5#readme",
+                  }
+              ],
+          }
+
+          with open("payloads.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          PY
+
+          gh release upload "$TAG" payloads.json --repo "$GITHUB_REPOSITORY" --clobber
