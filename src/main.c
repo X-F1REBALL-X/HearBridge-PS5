@@ -2742,6 +2742,11 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     hb_latency lat;
     int cs_want = -1, cs_no_xq = 0, switched = 0;
     int auto_aac_tried = 0, codec_rescanned = 0;  /* once per connection */
+    /* Codecs this headset refused or could not run on this connection: the
+     * loop does not ask for them again (a saved pick the sink turns down
+     * would otherwise be retried every second). A new pick on the page
+     * clears that codec's bit, so the user can still try it once more. */
+    int codec_refused = 0, last_pref = -1;
     int ldac_q_live = g_prefs.ldac_q;   /* preset in effect */
     int vol_applied = 0, vol_auto = 0;   /* headset volume sent once on connect */
     unsigned char forget_addr[6];        /* RUN_FORGOT: delete after the clean disconnect */
@@ -2923,8 +2928,15 @@ stream_setup:
          * in codec_avail. */
         log_line("codec: %s not active (using %s for now)", hb_codec_key(want_codec),
                  hb_codec_key(av.codec.codec));
+        if (want_codec > HB_CODEC_AUTO && want_codec < HB_CODEC_N)
+            codec_refused |= 1 << want_codec;
         want_codec = av.codec.codec;
     }
+    /* A switch to Auto that should have landed on AAC (offered) but did not:
+     * the headset refused it, do not ask again on this connection. */
+    if (switched && want_codec == HB_CODEC_AUTO && av.codec.codec != HB_CODEC_AAC &&
+        (av.codec.avail & (1 << HB_CODEC_AAC)))
+        codec_refused |= 1 << HB_CODEC_AAC;
     memset(&scfg, 0, sizeof scfg);
     scfg.sample_rate = av.sink.sample_rate ? av.sink.sample_rate : 48000;
     scfg.channels = av.sink.channels ? av.sink.channels : 2;
@@ -3333,7 +3345,14 @@ stream_setup:
                     lat_changed = 1;
                 }
             }
+            if (g_ctl.codec_pref != last_pref) {
+                /* picked on the page (or the first pass): may try it again */
+                if (last_pref >= 0 && g_ctl.codec_pref >= 0 && g_ctl.codec_pref < HB_CODEC_N)
+                    codec_refused &= ~(1 << g_ctl.codec_pref);
+                last_pref = g_ctl.codec_pref;
+            }
             if (g_ctl.codec_pref != want_codec &&
+                !(codec_refused & (1 << g_ctl.codec_pref)) &&
                 (g_ctl.codec_pref <= HB_CODEC_SBC ||
                  (av.codec.avail & (1 << g_ctl.codec_pref))))
                 req_codec = g_ctl.codec_pref;
@@ -3347,6 +3366,7 @@ stream_setup:
              * on the SBC it configured and pref == want (both Auto) never
              * triggers a switch. Move it once; a refusal stays on SBC. */
             if (!auto_aac_tried && req_codec < 0 && want_codec == HB_CODEC_AUTO &&
+                !(codec_refused & (1 << HB_CODEC_AAC)) &&
                 g_ctl.codec_pref == HB_CODEC_AUTO && av.codec.codec != HB_CODEC_AAC &&
                 (av.codec.avail & (1 << HB_CODEC_AAC)) && pk.pkts >= 100) {
                 auto_aac_tried = 1;
