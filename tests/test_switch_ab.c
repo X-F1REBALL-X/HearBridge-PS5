@@ -112,7 +112,7 @@ static int f_pump(void *s, int ms) { (void)s; release_due(); if ((real_pump || n
 static long cmd_at;
 static int abort_after(const unsigned char a[6]) { (void)a; return cmd_at && now_ms() >= cmd_at; }
 static int f_send(void *s, const unsigned char *f, int n) { (void)s; (void)f; (void)n; return 1; }
-static const hci_ops OPS = { f_acl, f_event, f_pump, f_cmd, f_send, NULL, NULL };
+static const hci_ops OPS = { f_acl, f_event, f_pump, f_cmd, f_send, NULL, NULL, NULL };
 
 static int fails;
 #define CHECK(c, m) do { if (c) printf("ok   %s\n", m); else { printf("FAIL %s\n", m); fails++; } } while (0)

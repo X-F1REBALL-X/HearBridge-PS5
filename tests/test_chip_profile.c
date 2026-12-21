@@ -50,7 +50,7 @@ static int f_event(void *s, unsigned char *d, int cap)
 static int f_none(void *s, unsigned char *d, int cap) { (void)s; (void)d; (void)cap; return 0; }
 static int f_pump(void *s, int ms) { (void)s; (void)ms; return evh != evt; }
 static int f_send(void *s, const unsigned char *f, int n) { (void)s; (void)f; (void)n; return 1; }
-static const hci_ops k_ops = { f_none, f_event, f_pump, f_cmd, f_send, NULL, NULL };
+static const hci_ops k_ops = { f_none, f_event, f_pump, f_cmd, f_send, NULL, NULL, NULL };
 static int dummy;
 
 static void reset(unsigned char sys)
