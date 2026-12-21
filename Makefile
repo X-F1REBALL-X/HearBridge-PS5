@@ -167,7 +167,14 @@ test-aac-dec: voaac-host
 	ffmpeg -v error -xerror -y -f aac -i $(BUILD)/host/aac.adts -f s16le -ac 2 $(BUILD)/host/aac_adts.s16 && \
 	python3 tests/aac_snr.py "raw AAC (ADTS, 256 kbps)" $(BUILD)/host/aac_ref.s16 $(BUILD)/host/aac_adts.s16 35 && \
 	ffmpeg -v error -xerror -y -f loas -i $(BUILD)/host/aac.loas -f s16le -ac 2 $(BUILD)/host/aac_latm.s16 && \
-	python3 tests/aac_snr.py "A2DP LATM stream (LOAS, 231 kbps, 650 B cap)" $(BUILD)/host/aac_ref.s16 $(BUILD)/host/aac_latm.s16 35
+	python3 tests/aac_snr.py "A2DP LATM stream (LOAS, 231 kbps, 650 B cap)" $(BUILD)/host/aac_ref.s16 $(BUILD)/host/aac_latm.s16 35 && \
+	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
+		-DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
+		-Isrc -Isrc/a2dp -Isrc/bt -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src $(VOAAC_INC) \
+		tests/test_aac_dump.c src/a2dp/avdtp_media.c src/a2dp/lhdc.c src/a2dp/ldac.c src/a2dp/aac.c \
+		src/a2dp/aac_enc.c $(LHDC_SRCS) $(BUILD)/host/voaac/*.o -lm -o $(BUILD)/host/test_aac_dump && \
+	$(BUILD)/host/test_aac_dump $(BUILD)/host/media_dump_aac.bin 200 && \
+	python3 tests/decode_dump $(BUILD)/host/media_dump_aac.bin $(BUILD)/host/media_dump_aac.wav --expect-hz 1000
 
 TESTS := test-sbc test-aac test-aac-dec test-lhdc test-dump test-ldac test-ldac-enc test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
 

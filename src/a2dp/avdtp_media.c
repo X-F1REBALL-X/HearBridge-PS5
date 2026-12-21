@@ -209,16 +209,33 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
     return hdr + len;
 }
 
-/* Dump format: "HBMD1\n" magic, 4-byte SBC IE (as configured), then per
- * packet a little-endian u16 length + the L2CAP payload (RTP included). */
+/* Dump format, SBC flavours: "HBMD1\n" magic, 4-byte SBC IE (as
+ * configured). Other codecs: "HBMD2\n", codec id (HB_CODEC_*), IE length,
+ * the configured codec element. Then per packet a little-endian u16 length
+ * + the L2CAP payload (RTP included). Checked with tests/decode_dump. */
 int avdtp_dump_open(avdtp_session *s, const char *path, int max_pkts)
 {
     FILE *f;
+    int c;
     if (!s || !path) return 0;
     f = fopen(path, "wb");
     if (!f) return 0;
-    fwrite("HBMD1\n", 1, 6, f);
-    fwrite(s->sbc_cfg, 1, 4, f);
+    c = s->codec.codec;
+    if (c == HB_CODEC_AAC || c == HB_CODEC_LDAC || c == HB_CODEC_LHDC) {
+        unsigned char h[2];
+        const unsigned char *ie = c == HB_CODEC_AAC ? s->aac_cfg :
+                                  c == HB_CODEC_LDAC ? s->ldac_cfg : s->lhdc_cfg;
+        int ie_len = c == HB_CODEC_AAC ? HB_AAC_IE_LEN :
+                     c == HB_CODEC_LDAC ? 2 : LHDC_CIE_LEN;
+        h[0] = (unsigned char)c;
+        h[1] = (unsigned char)ie_len;
+        fwrite("HBMD2\n", 1, 6, f);
+        fwrite(h, 1, 2, f);
+        fwrite(ie, 1, (size_t)ie_len, f);
+    } else {
+        fwrite("HBMD1\n", 1, 6, f);
+        fwrite(s->sbc_cfg, 1, 4, f);
+    }
     s->dump = f;
     s->dump_left = max_pkts;
     return 1;

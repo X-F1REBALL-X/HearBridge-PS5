@@ -8,6 +8,11 @@ frames*samples, the SBC media payload header (F/S/L/RFA = 0, NUM = number
 of frames found), and every SBC frame (sync 0x9C, header fields equal to the
 SET_CONFIGURATION IE stored in the dump, frame length, CRC-8). Then joins the
 SBC frames and decodes them with ffmpeg to WAV. Exit status 0 = all good.
+
+AAC dumps (format HBMD2, codec 6): checks RTP (seq +1, timestamp +1024 per
+packet, constant SSRC), that each payload is one LATM AudioMuxElement with
+the in-band StreamMuxConfig for AAC-LC 48 kHz stereo and a length that
+matches the payload, then decodes the stream with ffmpeg (LOAS-wrapped).
 """
 import struct, subprocess, sys, tempfile, os
 
@@ -51,6 +56,98 @@ def frame_len(mode, blocks, nsb, bitpool):
     return 4 + (4 * nsb * nch) // 8 + (b + 7) // 8
 
 
+CODEC_NAMES = {4: "LDAC", 5: "LHDC", 6: "AAC"}
+
+
+class BitR:
+    def __init__(self, b):
+        self.b, self.p = b, 0
+
+    def get(self, n):
+        v = 0
+        for _ in range(n):
+            byte = self.b[self.p >> 3] if (self.p >> 3) < len(self.b) else 0
+            v = (v << 1) | ((byte >> (7 - (self.p & 7))) & 1)
+            self.p += 1
+        return v
+
+
+def tone_check(smp, sr, expect_hz, errs):
+    zc = sum(1 for a, b in zip(smp, smp[1:]) if a < 0 <= b)
+    hz = zc * sr / max(1, len(smp))
+    print("estimated tone %.1f Hz (want %.0f)" % (hz, expect_hz))
+    if abs(hz - expect_hz) > expect_hz * 0.02:
+        errs.append("tone frequency %.1f Hz" % hz)
+
+
+def decode_aac(data, pos, out_wav, expect_hz, errs):
+    loas = bytearray()
+    prev, npk, maxp = None, 0, 0
+    while pos + 2 <= len(data):
+        n = struct.unpack_from("<H", data, pos)[0]
+        pos += 2
+        p = data[pos:pos + n]
+        pos += n
+        tag = "pkt %d" % npk
+        if len(p) < n or n < 13:
+            errs.append(tag + ": truncated / too short")
+            break
+        maxp = max(maxp, n)
+        if p[0] != 0x80 or p[1] != 0x60:
+            errs.append(tag + ": RTP bytes %#x %#x (want 0x80 0x60)" % (p[0], p[1]))
+        seq, ts, ssrc = struct.unpack_from(">HII", p, 2)
+        if prev:
+            pseq, pts, pssrc = prev
+            if seq != (pseq + 1) & 0xFFFF:
+                errs.append(tag + ": seq %d after %d" % (seq, pseq))
+            if ts != (pts + 1024) & 0xFFFFFFFF:
+                errs.append(tag + ": ts step %d, want 1024" % ((ts - pts) & 0xFFFFFFFF))
+            if ssrc != pssrc:
+                errs.append(tag + ": SSRC changed")
+        prev = (seq, ts, ssrc)
+        am = p[12:]                                  # one AudioMuxElement
+        r = BitR(am)
+        hdr = [r.get(1), r.get(1), r.get(1), r.get(6), r.get(4), r.get(3)]
+        asc = (r.get(8), r.get(8))
+        tail = [r.get(3), r.get(8), r.get(1), r.get(1)]
+        if hdr != [0, 0, 1, 0, 0, 0] or tail != [0, 0xFF, 0, 0]:
+            errs.append(tag + ": unexpected StreamMuxConfig %s %s" % (hdr, tail))
+        if asc != (0x11, 0x90):
+            errs.append(tag + ": ASC %02x %02x (want 11 90, AAC-LC 48 kHz stereo)" % asc)
+        au = 0
+        while True:
+            v = r.get(8)
+            au += v
+            if v != 255:
+                break
+        if (r.p + 7) // 8 + au != len(am):
+            errs.append(tag + ": AU length %d does not fill the payload (%d B)" % (au, len(am)))
+        loas += bytes([0x56, 0xE0 | ((len(am) >> 8) & 0x1F), len(am) & 0xFF]) + am
+        npk += 1
+    print("%d packets, AAC-LC LATM, largest packet %d B" % (npk, maxp))
+    if not loas:
+        return
+    with tempfile.NamedTemporaryFile(suffix=".loas", delete=False) as t:
+        t.write(loas)
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-y", "-f", "loas", "-i", t.name, out_wav], check=True)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-f", "loas", "-i", t.name,
+                              "-f", "s16le", "-ac", "1", "-"], check=True, capture_output=True).stdout
+    except subprocess.CalledProcessError:
+        errs.append("ffmpeg could not decode the AAC stream")
+        return
+    finally:
+        os.unlink(t.name)
+    smp = struct.unpack("<%dh" % (len(raw) // 2), raw)
+    peak = max(abs(x) for x in smp) if smp else 0
+    rms = (sum(x * x for x in smp) / len(smp)) ** 0.5 if smp else 0
+    print("decoded %d samples -> %s, peak %.4f, rms %.4f" % (len(smp), out_wav, peak / 32768, rms / 32768))
+    if len(smp) < (npk - 3) * 1024:
+        errs.append("decoded %d samples for %d frames" % (len(smp), npk))
+    if expect_hz:
+        tone_check(smp[4096:], 48000, expect_hz, errs)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     expect_hz = None
@@ -63,6 +160,18 @@ def main():
     data = open(args[0], "rb").read()
     out_wav = args[1] if len(args) > 1 else os.path.splitext(args[0])[0] + ".wav"
     errs = []
+    if data[:6] == b"HBMD2\n":
+        codec, ie_len = data[6], data[7]
+        ie = data[8:8 + ie_len]
+        print("%s dump, SET_CONFIGURATION element %s" % (CODEC_NAMES.get(codec, "codec %d" % codec), ie.hex(" ")))
+        if codec != 6:
+            print("decoding %s dumps is not supported yet" % CODEC_NAMES.get(codec, "this codec"))
+            return 2
+        decode_aac(data, 8 + ie_len, out_wav, expect_hz, errs)
+        for e in errs[:30]:
+            print("ERROR", e)
+        print("RESULT:", "OK" if not errs else "%d problem(s)" % len(errs))
+        return 0 if not errs else 1
     if data[:6] != b"HBMD1\n":
         print("not a HearBridge media dump")
         return 2
