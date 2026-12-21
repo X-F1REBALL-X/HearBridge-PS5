@@ -15,7 +15,7 @@ VERSION := $(shell sed -n 's/^\#define HEARBRIDGE_VERSION "\(.*\)"/\1/p' src/ver
 
 BUILD := build
 
-.PHONY: all ps5 send clean test test-sbc test-lhdc test-dump test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-codecpol test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log test-aac test-aac-dec test-avdtp-acc voaac-host rtl-fw
+.PHONY: all ps5 send clean test test-sbc test-lhdc test-dump test-control webpage test-tile test-devices test-rate icon test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-codecpol test-autopick test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log test-aac test-aac-dec test-avdtp-acc voaac-host rtl-fw
 
 all: ps5
 
@@ -186,7 +186,7 @@ test-aac-dec: voaac-host
 	$(BUILD)/host/test_aac_dump $(BUILD)/host/media_dump_aac.bin 200 && \
 	python3 tests/decode_dump $(BUILD)/host/media_dump_aac.bin $(BUILD)/host/media_dump_aac.wav --expect-hz 1000
 
-TESTS := test-sbc test-aac test-aac-dec test-lhdc test-dump test-avdtp-acc test-ldac test-ldac-enc test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-codecpol test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
+TESTS := test-sbc test-aac test-aac-dec test-lhdc test-dump test-avdtp-acc test-ldac test-ldac-enc test-control test-tile test-devices test-rate test-acl test-mtu test-track test-pace test-diag test-reinstall test-page test-link test-prefs test-eq test-cswitch test-codecpol test-autopick test-rejoin test-forgot test-switch test-connreq test-cfg test-chip test-night test-alerts test-linkq test-gameprof test-backup test-hfp test-linktune test-txpath test-realtek test-log
 
 test:
 	@failed=""; for t in $(TESTS); do $(MAKE) --no-print-directory $$t || failed="$$failed $$t"; done; \
@@ -233,6 +233,11 @@ test-pace:
 	$(BUILD)/host/test_pace
 
 # Equalizer: flat = bit-exact, band gains, headroom/limiter, cost.
+test-autopick:
+	@mkdir -p $(BUILD)/host
+	cc -std=c11 -Wall -Wextra -O2 -Isrc tests/test_autopick.c src/autopick.c -o $(BUILD)/host/test_autopick
+	$(BUILD)/host/test_autopick
+
 test-codecpol:
 	@mkdir -p $(BUILD)/host
 	cc -std=c11 -Wall -Wextra -O2 -Isrc -Isrc/a2dp tests/test_codecpol.c src/a2dp/codecpol.c -o $(BUILD)/host/test_codecpol
