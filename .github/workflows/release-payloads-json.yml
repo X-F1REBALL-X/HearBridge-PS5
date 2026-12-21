@@ -63,7 +63,7 @@ jobs:
                       "url": elf_asset["url"],
                       "version": tag,
                       "last_update": pub,
-                      "description": "Stream PS5 audio to Bluetooth headphones and speakers over the internal Bluetooth chip or a USB Bluetooth dongle, with live USB 3D audio and web UI on port 8090.",
+                      "description": "Stream PS5 audio to Bluetooth headphones and speakers over the internal Bluetooth chip or a USB Bluetooth dongle, with live USB 3D audio and web UI on port 6767.",
                       "category": "Audio & Media",
                       "checksum": sha,
                       "author": "X-F1REBALL-X",
