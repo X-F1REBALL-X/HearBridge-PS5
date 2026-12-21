@@ -11,6 +11,10 @@
 
 typedef struct hb_aac_enc hb_aac_enc;
 
+/* Shortest media queue for AAC: one 21.3 ms frame per packet and a fixed
+ * bit rate per step, so a few packets of slack are needed (like LDAC). */
+#define HB_AAC_MIN_QUEUE_MS 120
+
 /* 48 kHz stereo only (the capture format). bitrate is bits/s; latm != 0
  * wraps each frame in a LATM AudioMuxElement, otherwise raw AAC AUs are
  * returned. max_au_bytes > 0 caps every raw AAC frame (the bit reservoir

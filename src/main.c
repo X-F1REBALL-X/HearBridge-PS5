@@ -3066,6 +3066,11 @@ stream_setup:
                  pk.queue_ms);
         pk.queue_ms = HB_LDAC_MIN_QUEUE_MS;
     }
+    if (acenc && pk.queue_ms < HB_AAC_MIN_QUEUE_MS) {
+        log_line("latency: AAC uses at least %d ms (asked %d)", HB_AAC_MIN_QUEUE_MS,
+                 pk.queue_ms);
+        pk.queue_ms = HB_AAC_MIN_QUEUE_MS;
+    }
     g_ctl.lat_auto_ms = la_on ? pk.queue_ms : 0;
     g_ctl.lat_backoff_ms = 0;
     CTL_UNLOCK(&g_ctl);
@@ -3339,6 +3344,8 @@ stream_setup:
                 want_q = la_on ? la.cur_ms : hb_lat_effective(&bo, g_ctl.latency_ms);
                 if (lenc && want_q < HB_LDAC_MIN_QUEUE_MS)
                     want_q = HB_LDAC_MIN_QUEUE_MS;
+                if (acenc && want_q < HB_AAC_MIN_QUEUE_MS)
+                    want_q = HB_AAC_MIN_QUEUE_MS;
                 g_ctl.lat_auto_ms = la_on ? want_q : 0;
                 if (want_q != pk.queue_ms) {
                     pk.queue_ms = want_q;
