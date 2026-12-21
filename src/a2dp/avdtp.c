@@ -652,9 +652,17 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
         s->sink.bitpool_max = s->remote_sbc[3];
         s->sink.have_sbc = 1;
         s->sink.delay_report = s->delay_on;
-        /* Learn LDAC / LHDC the sink also offers, so codec_avail is right
-         * and the saved preferred codec can be switched to (read-only). */
-        discover_acceptor_codecs(s);
+        /* Learn LDAC / LHDC / AAC the sink also offers, so codec_avail is
+         * right and the saved preferred codec can be switched to (read-only).
+         * One short try per command: the headset is still driving its own
+         * setup and must not wait on us; a failed scan is retried once the
+         * stream is steady (avdtp_rescan_codecs). */
+        {
+            int q = s->quick;
+            s->quick = 1;
+            discover_acceptor_codecs(s);
+            s->quick = q;
+        }
         if (!pick_codec_config(s, HB_CODEC_SBC)) {
             s->unsupported_format = 1;
             return 0;
