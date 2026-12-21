@@ -1749,6 +1749,7 @@ static void chan_tick(btlink *l, chan *c, long now)
     int mtk = hci_is_mediatek();
     long cfg_lim = chan_is_avdtp_media(l, c) ? T_CFG_TIMEOUT_MEDIA :
                    (l->cfg_timeout_ms > 0 ? l->cfg_timeout_ms : T_CFG_TIMEOUT);
+    if (mtk && cfg_lim < 3500) cfg_lim = 3500;
 
     if (c->st == CH_CONNECTING &&
         now - c->t_state > (c->conn_pending ? T_CHAN_PENDING :
