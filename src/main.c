@@ -2979,8 +2979,12 @@ stream_setup:
         int max_au = payload - 9;
         int cap_br = max_au > 16 ? (int)((long)max_au * 48000L * 8 / 1024 * 85 / 100) : 96000;
         int br = (int)av.codec.aac.bitrate;
+        int floor_br = 96000;
+        /* never below 96 kbps, unless the sink's own ceiling is lower */
+        if (av.sink.aac.max_bitrate && (int)av.sink.aac.max_bitrate < floor_br)
+            floor_br = (int)av.sink.aac.max_bitrate;
         if (br > cap_br) br = cap_br;
-        if (br < 96000) br = 96000;
+        if (br < floor_br) br = floor_br;
         acenc = hb_aac_enc_open(48000, 2, br, 1);
         if (!acenc) {
             log_line("stream: AAC encoder open failed (media MTU %u, %d kbps)", mtu, br / 1000);
