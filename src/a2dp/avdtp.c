@@ -1031,6 +1031,24 @@ int avdtp_send_media(avdtp_session *s, const unsigned char *sbc_frames, int len,
         log_line("avdtp: media frame too large (%d)", len);
         return 0;
     }
+    {
+        /* Never put a packet larger than the sink's media MTU on the air: it
+         * may drop it or close the channel. Skip it (counted as a failed
+         * send) and keep RTP sequence/timestamp as if it was never built. */
+        unsigned mtu = btlink_chan_peer_mtu(s->link, s->media_scid);
+        if (mtu >= 48 && (unsigned)n > mtu) {
+            static long last_log;
+            long t = now_ms();
+            s->rtp_seq = seq0; s->rtp_ts = ts0; s->lhdc_seq = lseq0;
+            s->oversize++;
+            if (t - last_log >= 5000) {
+                last_log = t;
+                log_line("avdtp: media packet %d B over the sink MTU %u — skipped (%ld so far)",
+                         n, mtu, s->oversize);
+            }
+            return 0;
+        }
+    }
     if (!btlink_l2_send_media(s->link, s->media_scid, pkt, n)) {
         s->rtp_seq = seq0; s->rtp_ts = ts0; s->lhdc_seq = lseq0;
         return 0;

@@ -92,6 +92,7 @@ typedef struct {
     int remote_lhdc_len;
     int remote_open;          /* the headset sent OPEN */
     int acc_scan;             /* headset-initiated path codec scan: 0 n/a, 1 ok, -1 failed */
+    long oversize;            /* media packets skipped for exceeding the sink MTU */
     int unsupported_format;   /* the sink cannot take 48 kHz stereo SBC */
     int want_codec, no_xq;    /* request (HB_CODEC_*), see avdtp_sbc_pick() */
     int held_codec, held_bp;  /* last codec/bitpool that held (0 = none) */
