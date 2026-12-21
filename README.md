@@ -115,29 +115,17 @@ make test
 
 ## Credits
 
-MediaTek scan-pause and USB pipe fix, plus HCI debug tool, by [ZiZc3](https://github.com/ZiZc3) ([#6](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/6))
+- [ZiZc3](https://github.com/ZiZc3): MediaTek scan-pause, USB pipe fix, and HCI debug tool ([#6](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/6))
+- [jamesst20](https://github.com/jamesst20): USB Bluetooth adapter path, Realtek ROM uploader, and chip detection ([#45](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/45), [#51](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/51))
+- [keravyn-ops](https://github.com/keravyn-ops): SBC build fix for newer compilers ([#47](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/47))
+- [Vampinity](https://github.com/Vampinity): USB 3D audio (`uaudio0`) research and initial idea ([#48](https://github.com/X-F1REBALL-X/HearBridge-PS5/issues/48), [#62](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/62))
+- [nicolasjweber](https://github.com/nicolasjweber): deferred log rotation, saved device renaming, and USB auto-reconnect ([#64](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/64), [#65](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/65), [#66](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/66))
+- [johnneerdael](https://github.com/johnneerdael): Sony LDAC and LHDC v5 codec support ([#69](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/69), [#70](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/70))
 
-USB Bluetooth adapter path and Realtek ROM uploader by [jamesst20](https://github.com/jamesst20) ([#45](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/45))
-
-Realtek detection by chip identity by [jamesst20](https://github.com/jamesst20) ([#51](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/51))
-
-SBC build fix for newer compilers by [keravyn-ops](https://github.com/keravyn-ops) ([#47](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/47))
-
-Deferred log rotation, saved device renaming, and USB startup auto-reconnect by [nicolasjweber](https://github.com/nicolasjweber) ([#64](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/64), [#65](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/65), [#66](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/66))
-
-USB 3D audio (`uaudio0`) research and initial idea by [Vampinity](https://github.com/Vampinity) ([#48](https://github.com/X-F1REBALL-X/HearBridge-PS5/issues/48), [#62](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/62))
-
-Bundled RTL8761BU firmware blobs are from the
-[linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)
-`rtl_bt` tree (Realtek Semiconductor Corporation). See
-[assets/firmware/LICENCE.rtlwifi_firmware.txt](assets/firmware/LICENCE.rtlwifi_firmware.txt).
-
-LDAC encoding uses [AOSP libldac](https://android.googlesource.com/platform/external/libldac)
-(Sony Corporation, Apache-2.0). See `src/third_party/libldac/LICENSE` and
-`NOTICE`.
-
-LHDC v5 encoding uses the Apache-2.0 encoder in `src/third_party/lhdcv5/`.
-See `src/third_party/lhdcv5/LICENSE` and `src/third_party/lhdcv5/NOTICE`.
+Third-party components:
+- RTL8761BU firmware from [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt) (`rtl_bt`, Realtek Semiconductor Corporation, [licence](assets/firmware/LICENCE.rtlwifi_firmware.txt)).
+- LDAC encoder from [AOSP libldac](https://android.googlesource.com/platform/external/libldac) (Sony Corporation, Apache-2.0, `src/third_party/libldac/LICENSE` and `NOTICE`).
+- LHDC v5 encoder in `src/third_party/lhdcv5/` (Apache-2.0, `LICENSE` and `NOTICE`).
 
 ## License
 
