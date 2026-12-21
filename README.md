@@ -28,6 +28,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 - One file for every PS5 (Marvell/NXP or MediaTek Bluetooth).
 - **USB Bluetooth adapters:** Realtek RTL8761BU (bundled firmware) and CSR8510, plus the console chip.
 - **LDAC** on headsets that support it (990 / 660 / 330 kbps, adaptive bitrate).
+- **LHDC v5** on headsets that support it (48 kHz, adaptive bitrate).
 - **Adapter picker** in Settings with instant switching; one pairing shared across adapters.
 - Headset connect and disconnect auto mode.
 - Interface layout updates for TV use.
@@ -38,7 +39,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 
 ## Install
 
-1. Download **HearBridge-1.5.0.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
+1. Download **HearBridge-1.5.1.elf** from the [latest release](https://github.com/X-F1REBALL-X/HearBridge-PS5/releases/latest).
 2. Send it to your ELF loader on port 9021.
 3. Open **http://&lt;console-ip&gt;:6767** or the **HearBridge** tile, then pair your headphones in **Settings**.
 
@@ -134,6 +135,9 @@ Bundled RTL8761BU firmware blobs are from the
 LDAC encoding uses [AOSP libldac](https://android.googlesource.com/platform/external/libldac)
 (Sony Corporation, Apache-2.0). See `src/third_party/libldac/LICENSE` and
 `NOTICE`.
+
+LHDC v5 encoding uses the Apache-2.0 encoder in `src/third_party/lhdcv5/`.
+See `src/third_party/lhdcv5/LICENSE` and `src/third_party/lhdcv5/NOTICE`.
 
 ## License
 
