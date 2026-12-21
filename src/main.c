@@ -2372,6 +2372,7 @@ typedef struct {
     int lq, lq_min, lq_max;
     long l_last_drops;
     int l_stable_s, l_backoff_s, l_ceiling, l_ceiling_s, l_grace_s;
+    int aac_lv[4];       /* AAC bit rate steps, low to high (lq indexes it) */
     btlink *link;
     hb_rate rate;
     int fsz, samples_per, per_pkt, mtu;
@@ -2724,6 +2725,7 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     avcap2_session *cap = NULL;
     sbc_config scfg;
     packer pk;
+    int aac_lv[4], aac_nlv = 0;
     unsigned av_psm = 0, mtu;
     int16_t pcm[PCM_CAP_FRAMES * 2];
     int rc = RUN_FAIL, r = 0;
@@ -2992,6 +2994,8 @@ stream_setup:
         int max_au = (int)mtu - 12 - 10;
         int cap_br, br = (int)av.codec.aac.bitrate;
         int floor_br = 96000;
+        static const int aac_steps[3] = { 128000, 160000, 192000 };
+        int si;
         if (max_au < 64) max_au = 64;
         cap_br = (int)((long)max_au * 8 * 48000L / 1024 * 95 / 100);
         /* never below 96 kbps, unless the sink's own ceiling is lower */
@@ -3006,6 +3010,13 @@ stream_setup:
             goto done;
         }
         av.codec.aac.bitrate = (uint32_t)br;
+        /* Bit rate steps for the backoff loop: 128/160/192 kbps where they
+         * sit between the floor and the start rate, then the start rate. */
+        aac_nlv = 0;
+        for (si = 0; si < 3; si++)
+            if (aac_steps[si] >= floor_br && aac_steps[si] < br)
+                aac_lv[aac_nlv++] = aac_steps[si];
+        aac_lv[aac_nlv++] = br;
         log_line("stream: AAC-LC encoder open, %d kbps (MTU cap %d kbps, frames <= %d B), media MTU %u",
                  hb_aac_enc_bitrate(acenc) / 1000, cap_br / 1000, max_au, mtu);
     } else {
@@ -3047,6 +3058,17 @@ stream_setup:
         pk.lq = lhdc_enc_quality(henc);
         pk.lq_min = lhdc_enc_quality_min(henc);
         pk.lq_max = lhdc_enc_quality_max(henc);
+        pk.l_last_drops = btlink_tx_dropped(link);
+        pk.l_stable_s = 0;
+        pk.l_backoff_s = 10;
+        pk.l_ceiling = pk.lq_max;
+        pk.l_ceiling_s = 0;
+        pk.l_grace_s = 0;
+    }
+    if (acenc && aac_nlv > 0) {
+        memcpy(pk.aac_lv, aac_lv, sizeof pk.aac_lv);
+        pk.lq_min = 0;
+        pk.lq_max = pk.lq = aac_nlv - 1;
         pk.l_last_drops = btlink_tx_dropped(link);
         pk.l_stable_s = 0;
         pk.l_backoff_s = 10;
@@ -3585,7 +3607,9 @@ stream_setup:
                 hb_latency_estimate(&lat, pkt_ms, q10, (int)btlink_acl_gap_avg(link), sx);
                 pk.bl_sum = pk.bl_n = 0;
             }
-            if (pk.henc) {
+            /* LHDC quality and AAC bit rate steps share one loop: step down
+             * on drops or a full queue, probe back up after clean seconds. */
+            if (pk.henc || (pk.acenc && pk.lq_max > 0)) {
                 long drops = btlink_tx_dropped(link);
                 int backlog = btlink_tx_backlog(link);
                 int cap = btlink_media_cap(link);
@@ -3621,7 +3645,15 @@ stream_setup:
                 } else {
                     pk.l_stable_s = 0;
                 }
-                if (q != oldq && lhdc_enc_set_quality(pk.henc, q)) {
+                if (q != oldq && pk.acenc) {
+                    if (hb_aac_enc_set_bitrate(pk.acenc, pk.aac_lv[q])) {
+                        log_line("media: AAC %d -> %d kbps (%s, backlog %d/%d, dropped +%d, next probe in %d s)",
+                                 pk.aac_lv[oldq] / 1000, pk.aac_lv[q] / 1000,
+                                 bad ? "backoff" : "probe", backlog, cap, newdrops, pk.l_backoff_s);
+                        pk.lq = q;
+                        packer_size(&pk);
+                    }
+                } else if (q != oldq && lhdc_enc_set_quality(pk.henc, q)) {
                     log_line("media: LHDC %d -> %d kbps (%s, backlog %d/%d, dropped +%d, next probe in %d s)",
                              lhdc_quality_kbps(oldq), lhdc_enc_kbps(pk.henc),
                              bad ? "backoff" : "probe", backlog, cap, newdrops, pk.l_backoff_s);

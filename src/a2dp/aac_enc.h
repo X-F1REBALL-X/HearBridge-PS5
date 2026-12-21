@@ -28,6 +28,10 @@ void hb_aac_enc_close(hb_aac_enc *e);
 int hb_aac_enc_frame_samples(const hb_aac_enc *e);
 int hb_aac_enc_bitrate(const hb_aac_enc *e);
 
+/* Change the bit rate mid-stream (same frame cap). Returns 1 on success;
+ * on failure the encoder keeps running at the old rate and 0 is returned. */
+int hb_aac_enc_set_bitrate(hb_aac_enc *e, int bitrate);
+
 /* Feed up to `frames` interleaved s16 frames. Consumes *consumed frames (a
  * multiple of 1024; 0 while still buffering a frame). When a full frame has
  * been encoded, writes one payload to out (LATM AudioMuxElement when opened

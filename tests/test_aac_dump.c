@@ -1,7 +1,8 @@
 /* Developed by X-F1REBALL-X. Builds an AAC media dump through the real
  * packet path (avdtp_build_media + avdtp_dump_*), 1 kHz tone, LATM capped
  * for a 672-byte MTU, so tests/decode_dump can check it like a dump pulled
- * from the console (/data/hearbridge/media_dump with the tone on).
+ * from the console (/data/hearbridge/media_dump with the tone on). The
+ * bit rate steps 231 -> 160 -> 128 -> 231 kbps on the way, like the ABR.
  *   test_aac_dump out.bin packets */
 #include "aac.h"
 #include "aac_enc.h"
@@ -49,6 +50,10 @@ int main(int argc, char **argv)
             pcm[i * 2] = v;
             pcm[i * 2 + 1] = v;
         }
+        /* walk the backoff steps mid-stream like the ABR loop does */
+        if (sent == 60 && !hb_aac_enc_set_bitrate(e, 160000)) return 1;
+        if (sent == 100 && !hb_aac_enc_set_bitrate(e, 128000)) return 1;
+        if (sent == 150 && !hb_aac_enc_set_bitrate(e, 231000)) return 1;
         if (hb_aac_enc_encode(e, pcm, 1024, &used, au, (int)sizeof au, &len) != 1) continue;
         n = avdtp_build_media(&s, au, len, 1024, 1, pkt, (int)sizeof pkt);
         if (n <= 0 || n > 672) { fprintf(stderr, "packet %d: %d B\n", sent, n); return 1; }

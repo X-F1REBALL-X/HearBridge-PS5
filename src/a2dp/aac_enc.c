@@ -16,7 +16,7 @@ struct hb_aac_enc {
     VO_AUDIO_CODECAPI api;
     VO_HANDLE h;
     VO_MEM_OPERATOR mem;
-    int rate, ch, bitrate, latm;
+    int rate, ch, bitrate, latm, max_au;
     int16_t carry[HB_AAC_FRAME * HB_AAC_MAXCH];
     int carry_n;                     /* frames buffered (per channel) */
 };
@@ -110,6 +110,7 @@ hb_aac_enc *hb_aac_enc_open(int sample_rate, int channels, int bitrate, int latm
     e->ch = channels;
     e->bitrate = bitrate;
     e->latm = latm;
+    e->max_au = max_au_bytes > 0 ? max_au_bytes : 0;
 
     if (voGetAACEncAPI(&e->api) != VO_ERR_NONE) { free(e); return NULL; }
     e->mem.Alloc = cmnMemAlloc;
@@ -146,6 +147,40 @@ void hb_aac_enc_close(hb_aac_enc *e)
 }
 
 int hb_aac_enc_frame_samples(const hb_aac_enc *e) { (void)e; return HB_AAC_FRAME; }
+
+int hb_aac_enc_set_bitrate(hb_aac_enc *e, int bitrate)
+{
+    VO_HANDLE nh = NULL;
+    VO_CODEC_INIT_USERDATA ud;
+    AACENC_PARAM param;
+
+    if (!e || bitrate <= 0)
+        return 0;
+    if (bitrate == e->bitrate)
+        return 1;
+    /* A fresh encoder instance with the same frame cap; the old one stays
+     * in use if this fails. Buffered input (carry) is kept, so no samples
+     * are lost; the new instance only restarts its psychoacoustic state. */
+    memset(&ud, 0, sizeof ud);
+    ud.memflag = VO_IMF_USERMEMOPERATOR;
+    ud.memData = &e->mem;
+    if (e->api.Init(&nh, VO_AUDIO_CodingAAC, &ud) != VO_ERR_NONE || !nh)
+        return 0;
+    memset(&param, 0, sizeof param);
+    param.sampleRate = e->rate;
+    param.bitRate = bitrate;
+    param.nChannels = (short)e->ch;
+    param.adtsUsed = 0;
+    param.maxFrameBytes = e->max_au;
+    if (e->api.SetParam(nh, VO_PID_AAC_ENCPARAM, &param) != VO_ERR_NONE) {
+        e->api.Uninit(nh);
+        return 0;
+    }
+    e->api.Uninit(e->h);
+    e->h = nh;
+    e->bitrate = bitrate;
+    return 1;
+}
 int hb_aac_enc_bitrate(const hb_aac_enc *e) { return e ? e->bitrate : 0; }
 
 int hb_aac_enc_encode(hb_aac_enc *e, const int16_t *pcm, int frames,
