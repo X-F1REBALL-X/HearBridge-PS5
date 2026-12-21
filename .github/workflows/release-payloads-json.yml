@@ -44,9 +44,14 @@ jobs:
 
           sha, elf_name = sys.argv[1], sys.argv[2]
           rel = json.load(open("release.json"))
-          tag = rel["tagName"]
+          tag = rel.get("tagName", "")
           pub = (rel.get("publishedAt") or "")[:10]
-          elf_asset = next(a for a in rel["assets"] if a["name"] == elf_name)
+          # The asset was present when we picked ELF_NAME, but a concurrent
+          # release edit could drop it between reads; bail out cleanly.
+          elf_asset = next((a for a in rel.get("assets", []) if a.get("name") == elf_name), None)
+          if elf_asset is None:
+              print("ELF asset %s no longer on the release, skipping" % elf_name)
+              sys.exit(0)
 
           data = {
               "name": "HearBridge PS5",
