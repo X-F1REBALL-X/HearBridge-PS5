@@ -2741,7 +2741,7 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     int lat_changed = 0;
     hb_latency lat;
     int cs_want = -1, cs_no_xq = 0, switched = 0;
-    int codec_rescanned = 0;  /* once per connection */
+    int auto_aac_tried = 0, codec_rescanned = 0;  /* once per connection */
     int ldac_q_live = g_prefs.ldac_q;   /* preset in effect */
     int vol_applied = 0, vol_auto = 0;   /* headset volume sent once on connect */
     unsigned char forget_addr[6];        /* RUN_FORGOT: delete after the clean disconnect */
@@ -3151,7 +3151,7 @@ stream_setup:
     g_rest_resume = g_rest_wake = g_rest_stop = 0;
     for (;;) {
         int nframes, req_vol = -1, req_disc = 0, changed = 0, req_codec = -1, req_ldacq = -1;
-        int rescan_now = 0;
+        int rescan_now = 0, auto_aac_now = 0;
         float peak = 0.f;
         long now, ahead_ms;
 
@@ -3336,6 +3336,15 @@ stream_setup:
                 codec_rescanned = 1;
                 rescan_now = 1;
             }
+            /* Auto wants AAC over SBC, but a headset-initiated link starts
+             * on the SBC it configured and pref == want (both Auto) never
+             * triggers a switch. Move it once; a refusal stays on SBC. */
+            if (!auto_aac_tried && req_codec < 0 && want_codec == HB_CODEC_AUTO &&
+                g_ctl.codec_pref == HB_CODEC_AUTO && av.codec.codec != HB_CODEC_AAC &&
+                (av.codec.avail & (1 << HB_CODEC_AAC)) && pk.pkts >= 100) {
+                auto_aac_tried = 1;
+                auto_aac_now = 1;
+            }
             if (lenc && g_ctl.ldac_q != ldac_q_live) req_ldacq = g_ctl.ldac_q;
             if (g_ctl.eq_seq != eq_seq) {
                 int on = g_ctl.eq_on, db[HB_EQ_NB];
@@ -3366,6 +3375,12 @@ stream_setup:
                          (av.codec.avail & (1 << HB_CODEC_AAC)) ? "AAC " : "",
                          (av.codec.avail & (1 << HB_CODEC_LDAC)) ? "LDAC " : "",
                          (av.codec.avail & (1 << HB_CODEC_LHDC)) ? "LHDC" : "");
+            }
+            if (auto_aac_now && cs_want < 0) {
+                log_line("codec: Auto and the headset offers AAC — switching from %s in place",
+                         av.codec.name ? av.codec.name : "SBC");
+                cs_want = HB_CODEC_AUTO;
+                cs_no_xq = g_prefs.auto_no_xq;
             }
             if (changed) {
                 log_line("stream: headset volume %d/127 -> gain", v);
