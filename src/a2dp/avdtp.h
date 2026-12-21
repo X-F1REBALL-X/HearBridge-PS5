@@ -88,6 +88,8 @@ typedef struct {
     int remote_cfg;           /* the headset configured our SEP itself (SET_CONFIGURATION) */
     int remote_seid;          /* its SEID from that SET_CONFIGURATION */
     uint8_t remote_sbc[4];    /* the SBC configuration it chose */
+    int remote_codec;         /* HB_CODEC_SBC or HB_CODEC_AAC (which of our SEPs it took) */
+    uint8_t remote_aac[HB_AAC_IE_LEN]; /* its AAC element, when it took our AAC SEP */
     uint8_t remote_lhdc[LHDC_CIE_LEN];
     int remote_lhdc_len;
     int remote_open;          /* the headset sent OPEN */

@@ -50,13 +50,22 @@ static unsigned char next_label(avdtp_session *s)
 #define AV_CMD_TRIES      2
 #define AV_ERR_BAD_STATE  0x31
 
+/* Our AAC Source SEP. Offered to a headset that drives the setup only when
+ * the request is Auto or AAC, so it can pick AAC straight away instead of
+ * SBC followed by an in-place switch. SEID 1 stays SBC. */
+#define HB_AAC_SEID 2
+static int offer_aac(const avdtp_session *s)
+{
+    return s->want_codec == HB_CODEC_AUTO || s->want_codec == HB_CODEC_AAC;
+}
+
 /* Answer a command the sink sends while we wait for our own response, so
  * a sink-initiated DISCOVER / GET_CAPABILITIES / ABORT neither stalls the
  * sink nor breaks our wait. Response uses the sink's transaction label. */
 static void avdtp_answer_remote(avdtp_session *s, unsigned scid,
                                 const unsigned char *cmd, int len)
 {
-    unsigned char r[24];
+    unsigned char r[32];
     unsigned char rlabel = (cmd[0] >> 4) & 0x0F;
     unsigned char sig = cmd[1] & 0x3F;
     int n = 2;
@@ -66,13 +75,27 @@ static void avdtp_answer_remote(avdtp_session *s, unsigned scid,
     case AV_DISCOVER:
         r[0] = AV_HDR(rlabel, AV_PKT_SINGLE, AV_MSG_ACCEPT);
         r[n++] = (unsigned char)(((s->int_seid & 0x3F) << 2) |
-                                 (s->configured ? 0x02 : 0x00));
+                                 (s->configured && s->codec.codec != HB_CODEC_AAC ? 0x02 : 0x00));
         r[n++] = 0x00; /* Audio, TSEP = SRC */
+        if (offer_aac(s)) {
+            r[n++] = (unsigned char)((HB_AAC_SEID << 2) |
+                                     (s->configured && s->codec.codec == HB_CODEC_AAC ? 0x02 : 0x00));
+            r[n++] = 0x00;
+        }
         break;
     case AV_GET_CAPABILITIES:
     case AV_GET_ALL_CAPABILITIES:
         r[0] = AV_HDR(rlabel, AV_PKT_SINGLE, AV_MSG_ACCEPT);
         r[n++] = 0x01; r[n++] = 0x00;          /* Media Transport */
+        if (len >= 3 && (cmd[2] >> 2) == HB_AAC_SEID && offer_aac(s)) {
+            /* MPEG-2/4 AAC-LC, 48 kHz, stereo, CBR, up to 320 kbps; the
+             * encoder still caps the rate to what fits the media MTU. */
+            static const unsigned char aac_caps[10] = {
+                0x07, 0x08, 0x00, 0x02, 0xC0, 0x00, 0x84, 0x04, 0xE2, 0x00 };
+            memcpy(r + n, aac_caps, sizeof aac_caps);
+            n += (int)sizeof aac_caps;
+            break;
+        }
         r[n++] = 0x07; r[n++] = 0x06;          /* Media Codec */
         r[n++] = 0x00; r[n++] = 0x00;          /* Audio, SBC */
         r[n++] = 0x13; r[n++] = 0xFF;          /* 48 kHz, stereo/joint; all blocks/subbands/alloc */
@@ -129,8 +152,9 @@ static void avdtp_answer_remote(avdtp_session *s, unsigned scid,
     case AV_SET_CONFIGURATION: {
         /* The headset drives (Xbox): it configures our SEP. Take it when it
          * is SBC 48 kHz stereo/joint, which the encoder makes. */
-        int off = 4, ok = 0, dly = 0;
+        int off = 4, ok = 0, dly = 0, aac = 0;
         unsigned char cfg[4] = { 0, 0, 0, 0 };
+        hb_aac_caps ac;
         if (s->configured || len < 4) goto setcfg_bad;
         while (off + 2 <= len) {
             int cat = cmd[off], cl = cmd[off + 1];
@@ -138,6 +162,13 @@ static void avdtp_answer_remote(avdtp_session *s, unsigned scid,
             if (cat == 0x07 && cl >= 6 && (cmd[off + 2] >> 4) == 0 && cmd[off + 3] == 0) {
                 memcpy(cfg, cmd + off + 4, 4);
                 ok = (cfg[0] & 0x10) && (cfg[0] & 0x03) && cfg[3] >= cfg[2] && cfg[3] >= 2;
+            } else if (cat == 0x07 && cl == HB_AAC_IE_LEN - 2 && (cmd[off + 2] >> 4) == 0 &&
+                       cmd[off + 3] == 0x02 && (cmd[2] >> 2) == HB_AAC_SEID && offer_aac(s) &&
+                       hb_aac_parse_caps(cmd + off, 2 + cl, &ac) &&
+                       (ac.obj_mask & (HB_AAC_OT_MPEG4_LC | HB_AAC_OT_MPEG2_LC)) &&
+                       (ac.freq_mask & HB_AAC_FREQ_48000) && (ac.chan_mask & HB_AAC_CHAN_2)) {
+                memcpy(s->remote_aac, cmd + off, HB_AAC_IE_LEN);
+                ok = aac = 1;
             }
             if (cat == 0x08) dly = 1;
             off += 2 + cl;
@@ -152,9 +183,16 @@ static void avdtp_answer_remote(avdtp_session *s, unsigned scid,
         }
         s->remote_cfg = 1;
         s->remote_seid = cmd[3] >> 2;
+        s->remote_codec = aac ? HB_CODEC_AAC : HB_CODEC_SBC;
         memcpy(s->remote_sbc, cfg, 4);
         s->delay_on = dly;
         r[0] = AV_HDR(rlabel, AV_PKT_SINGLE, AV_MSG_ACCEPT);
+        if (aac) {
+            log_line("avdtp: headset configured us: SEID %d, AAC obj %#x, %u kbps%s",
+                     s->remote_seid, ac.obj_mask, ac.max_bitrate / 1000,
+                     dly ? ", delay reports" : "");
+            break;
+        }
         log_line("avdtp: headset configured us: SEID %d, SBC %02x %02x bitpool %u-%u%s",
                  s->remote_seid, cfg[0], cfg[1], cfg[2], cfg[3], dly ? ", delay reports" : "");
         break;
@@ -398,6 +436,15 @@ static void discover_acceptor_codecs(avdtp_session *s)
         if (get_caps_for_seid(s, seid, caps, (int)sizeof caps, &caps_len) != AV_MSG_ACCEPT)
             continue;
         avdtp_parse_codec_caps(caps, caps_len, &tmp);
+        if (tmp.have_sbc && !s->sink.have_sbc) {
+            /* the headset took our AAC SEP: learn its SBC SEP for a switch */
+            s->sink.have_sbc = 1;
+            s->sink.sbc_seid = seid;
+            memcpy(s->sink.sbc_caps, tmp.sbc_caps, 4);
+            s->sink.bitpool_min = tmp.bitpool_min;
+            s->sink.bitpool_max = tmp.bitpool_max;
+            log_line("avdtp: SBC on SEID %d (acceptor scan)", seid);
+        }
         if (tmp.have_ldac && !s->sink.have_ldac) {
             s->sink.have_ldac = 1;
             s->sink.ldac_seid = seid;
@@ -643,14 +690,21 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
     if (s->remote_cfg) {
         /* It configured the stream itself: keep its choice, no Discover /
          * SetConfiguration of ours (that would collide with it). */
+        int racc = s->remote_codec == HB_CODEC_AAC;
         memset(&s->sink, 0, sizeof s->sink);
         s->sink.seid = s->remote_seid;
-        s->sink.sbc_seid = s->remote_seid;
+        s->sink.sbc_seid = racc ? -1 : s->remote_seid;
         s->sink.ldac_seid = -1;
-        memcpy(s->sink.sbc_caps, s->remote_sbc, 4);
-        s->sink.bitpool_min = s->remote_sbc[2];
-        s->sink.bitpool_max = s->remote_sbc[3];
-        s->sink.have_sbc = 1;
+        if (racc) {
+            /* It took our AAC SEP: the sink SEP it named is its AAC one. */
+            s->sink.aac_seid = s->remote_seid;
+            s->sink.have_aac = hb_aac_parse_caps(s->remote_aac, HB_AAC_IE_LEN, &s->sink.aac);
+        } else {
+            memcpy(s->sink.sbc_caps, s->remote_sbc, 4);
+            s->sink.bitpool_min = s->remote_sbc[2];
+            s->sink.bitpool_max = s->remote_sbc[3];
+            s->sink.have_sbc = 1;
+        }
         s->sink.delay_report = s->delay_on;
         /* Learn LDAC / LHDC / AAC the sink also offers, so codec_avail is
          * right and the saved preferred codec can be switched to (read-only).
@@ -663,9 +717,15 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
             discover_acceptor_codecs(s);
             s->quick = q;
         }
-        if (!pick_codec_config(s, HB_CODEC_SBC)) {
+        if (!pick_codec_config(s, racc ? HB_CODEC_AAC : HB_CODEC_SBC) ||
+            (racc && s->codec.codec != HB_CODEC_AAC)) {
             s->unsupported_format = 1;
             return 0;
+        }
+        if (racc) {
+            /* Keep its element as configured (GET_CONFIGURATION echoes it). */
+            memcpy(s->aac_cfg, s->remote_aac, HB_AAC_IE_LEN);
+            s->aac_cfg_len = HB_AAC_IE_LEN;
         }
         return configure_and_start(s);
     }
@@ -844,6 +904,10 @@ static int configure_and_start(avdtp_session *s)
     int rsp_len = 0;
     int msg, sbc_retry = 0;
 
+    if (s->remote_cfg && s->remote_codec == HB_CODEC_AAC) {
+        s->configured = 1;
+        goto open_step;
+    }
     if (s->remote_cfg) {
         /* Its configuration stands (pick_sbc_config stayed inside it). */
         memcpy(s->sbc_cfg, s->remote_sbc, 4);
