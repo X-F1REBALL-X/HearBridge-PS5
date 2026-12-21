@@ -19,6 +19,7 @@
 #include "a2dp/rate.h"
 #include "a2dp/ldac.h"
 #include "a2dp/aac_enc.h"
+#include "a2dp/codecpol.h"
 #include "a2dp/ldac_enc.h"
 #include "a2dp/sbc.h"
 #include "a2dp/sdp_a2dp.h"
@@ -2743,12 +2744,9 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     int lat_changed = 0;
     hb_latency lat;
     int cs_want = -1, cs_no_xq = 0, switched = 0;
-    int auto_aac_tried = 0, codec_rescanned = 0;  /* once per connection */
-    /* Codecs this headset refused or could not run on this connection: the
-     * loop does not ask for them again (a saved pick the sink turns down
-     * would otherwise be retried every second). A new pick on the page
-     * clears that codec's bit, so the user can still try it once more. */
-    int codec_refused = 0, last_pref = -1;
+    /* Codecs refused on this connection, the one Auto -> AAC move and the
+     * one late scan (a2dp/codecpol.c, host-tested). */
+    hb_codecpol cpol = { 0, -1, 0, 0 };   /* same as hb_codecpol_init() */
     int ldac_q_live = g_prefs.ldac_q;   /* preset in effect */
     int vol_applied = 0, vol_auto = 0;   /* headset volume sent once on connect */
     unsigned char forget_addr[6];        /* RUN_FORGOT: delete after the clean disconnect */
@@ -2922,23 +2920,14 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     }
 
 stream_setup:
-    if (want_codec != HB_CODEC_AUTO && av.codec.codec != want_codec) {
-        /* The headset did not end up on what was asked: stream what we have
-         * now (plain SBC). Keep the user's saved codec choice untouched —
-         * caps may not have been discovered yet (acceptor path) or this is a
-         * transient fallback; the loop below switches to it once it shows up
-         * in codec_avail. */
+    /* The headset did not end up on what was asked: stream what we have
+     * now (plain SBC). The user's saved codec choice stays untouched; the
+     * loop switches to it once it shows up in codec_avail. */
+    if (want_codec != HB_CODEC_AUTO && av.codec.codec != want_codec)
         log_line("codec: %s not active (using %s for now)", hb_codec_key(want_codec),
                  hb_codec_key(av.codec.codec));
-        if (want_codec > HB_CODEC_AUTO && want_codec < HB_CODEC_N)
-            codec_refused |= 1 << want_codec;
-        want_codec = av.codec.codec;
-    }
-    /* A switch to Auto that should have landed on AAC (offered) but did not:
-     * the headset refused it, do not ask again on this connection. */
-    if (switched && want_codec == HB_CODEC_AUTO && av.codec.codec != HB_CODEC_AAC &&
-        (av.codec.avail & (1 << HB_CODEC_AAC)))
-        codec_refused |= 1 << HB_CODEC_AAC;
+    want_codec = hb_codecpol_after_setup(&cpol, want_codec, av.codec.codec,
+                                         av.codec.avail, switched);
     memset(&scfg, 0, sizeof scfg);
     scfg.sample_rate = av.sink.sample_rate ? av.sink.sample_rate : 48000;
     scfg.channels = av.sink.channels ? av.sink.channels : 2;
@@ -3197,7 +3186,7 @@ stream_setup:
     g_rest_resume = g_rest_wake = g_rest_stop = 0;
     for (;;) {
         int nframes, req_vol = -1, req_disc = 0, changed = 0, req_codec = -1, req_ldacq = -1;
-        int rescan_now = 0, auto_aac_now = 0;
+        hb_codecpol_act cact = { -1, 0, 0 };
         float peak = 0.f;
         long now, ahead_ms;
 
@@ -3374,33 +3363,9 @@ stream_setup:
                     lat_changed = 1;
                 }
             }
-            if (g_ctl.codec_pref != last_pref) {
-                /* picked on the page (or the first pass): may try it again */
-                if (last_pref >= 0 && g_ctl.codec_pref >= 0 && g_ctl.codec_pref < HB_CODEC_N)
-                    codec_refused &= ~(1 << g_ctl.codec_pref);
-                last_pref = g_ctl.codec_pref;
-            }
-            if (g_ctl.codec_pref != want_codec &&
-                !(codec_refused & (1 << g_ctl.codec_pref)) &&
-                (g_ctl.codec_pref <= HB_CODEC_SBC ||
-                 (av.codec.avail & (1 << g_ctl.codec_pref))))
-                req_codec = g_ctl.codec_pref;
-            /* Headset-initiated link whose codec scan failed: try it once
-             * more after the stream is steady (~3 s of packets). */
-            if (!codec_rescanned && av.acc_scan < 0 && pk.pkts >= 150) {
-                codec_rescanned = 1;
-                rescan_now = 1;
-            }
-            /* Auto wants AAC over SBC, but a headset-initiated link starts
-             * on the SBC it configured and pref == want (both Auto) never
-             * triggers a switch. Move it once; a refusal stays on SBC. */
-            if (!auto_aac_tried && req_codec < 0 && want_codec == HB_CODEC_AUTO &&
-                !(codec_refused & (1 << HB_CODEC_AAC)) &&
-                g_ctl.codec_pref == HB_CODEC_AUTO && av.codec.codec != HB_CODEC_AAC &&
-                (av.codec.avail & (1 << HB_CODEC_AAC)) && pk.pkts >= 100) {
-                auto_aac_tried = 1;
-                auto_aac_now = 1;
-            }
+            hb_codecpol_tick(&cpol, g_ctl.codec_pref, want_codec, av.codec.codec,
+                             av.codec.avail, av.acc_scan, pk.pkts, &cact);
+            req_codec = cact.req_codec;
             if (lenc && g_ctl.ldac_q != ldac_q_live) req_ldacq = g_ctl.ldac_q;
             if (g_ctl.eq_seq != eq_seq) {
                 int on = g_ctl.eq_on, db[HB_EQ_NB];
@@ -3423,7 +3388,7 @@ stream_setup:
             do_rename = g_ctl.req_rename;
             CTL_UNLOCK(&g_ctl);
             if (do_rename) apply_rename(ini);
-            if (rescan_now && avdtp_rescan_codecs(&av)) {
+            if (cact.rescan && avdtp_rescan_codecs(&av)) {
                 CTL_LOCK(&g_ctl);
                 g_ctl.codec_avail = av.codec.avail;
                 CTL_UNLOCK(&g_ctl);
@@ -3432,7 +3397,7 @@ stream_setup:
                          (av.codec.avail & (1 << HB_CODEC_LDAC)) ? "LDAC " : "",
                          (av.codec.avail & (1 << HB_CODEC_LHDC)) ? "LHDC" : "");
             }
-            if (auto_aac_now && cs_want < 0) {
+            if (cact.auto_aac && cs_want < 0) {
                 log_line("codec: Auto and the headset offers AAC — switching from %s in place",
                          av.codec.name ? av.codec.name : "SBC");
                 cs_want = HB_CODEC_AUTO;
@@ -3489,9 +3454,7 @@ stream_setup:
              * answer pages for minutes after we drop them). Auto is plain
              * SBC, so SBC <-> Auto with the same live codec is a no-op
              * (no toast / no stream restart). */
-            int resolved = cs_want == HB_CODEC_AUTO
-                ? ((av.codec.avail & (1 << HB_CODEC_AAC)) ? HB_CODEC_AAC : HB_CODEC_SBC)
-                : cs_want;
+            int resolved = hb_codecpol_resolve(cs_want, av.codec.avail);
             want_codec = cs_want;
             if (av.codec.codec == resolved) {
                 log_line("stream: codec %s already live, skip switch", hb_codec_key(cs_want));
