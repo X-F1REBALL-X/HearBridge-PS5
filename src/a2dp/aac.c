@@ -77,7 +77,9 @@ int hb_aac_pick(const hb_aac_caps *caps, uint32_t target_bitrate,
     if (target_bitrate == 0)
         target_bitrate = 256000;
     out->bitrate = target_bitrate;
-    out->vbr = caps->vbr;
+    /* vo-aacenc is CBR with a bit reservoir, never VBR: say so, whatever
+     * the sink allows. The bit rate field is then the stream's rate. */
+    out->vbr = 0;
     hb_aac_build_ie(out, out->ie);
     return 1;
 }

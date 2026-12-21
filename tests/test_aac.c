@@ -77,7 +77,7 @@ int main(void)
     /* 2. Pick 48 kHz stereo AAC-LC and check the element bytes. */
     {
         static const uint8_t want_ie[HB_AAC_IE_LEN] =
-            { 0x07, 0x08, 0x00, 0x02, 0x40, 0x00, 0x84, 0x83, 0xE8, 0x00 };
+            { 0x07, 0x08, 0x00, 0x02, 0x40, 0x00, 0x84, 0x03, 0xE8, 0x00 };
         memset(&caps, 0, sizeof caps);
         caps.present = 1;
         caps.obj_mask = HB_AAC_OT_MPEG4_LC | HB_AAC_OT_MPEG2_LC;
@@ -87,8 +87,8 @@ int main(void)
         caps.max_bitrate = 320000;
         CHECK(hb_aac_pick(&caps, 256000, &cfg, &why), "pick: 48k stereo AAC-LC");
         CHECK(cfg.obj == HB_AAC_OT_MPEG4_LC && cfg.freq == HB_AAC_FREQ_48000 &&
-              cfg.chan == HB_AAC_CHAN_2 && cfg.bitrate == 256000 && cfg.vbr == 1,
-              "pick: MPEG-4 LC, 48k, stereo, 256 kbps, VBR");
+              cfg.chan == HB_AAC_CHAN_2 && cfg.bitrate == 256000 && cfg.vbr == 0,
+              "pick: MPEG-4 LC, 48k, stereo, 256 kbps, CBR even if the sink allows VBR");
         CHECK(memcmp(cfg.ie, want_ie, HB_AAC_IE_LEN) == 0, "pick: SET_CONFIGURATION element bytes");
     }
 
