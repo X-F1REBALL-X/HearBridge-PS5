@@ -858,7 +858,7 @@ static int g_ad_switch_live, g_ad_close_ok;
 /* Rest mode: the watcher asks the stream to stop (g_rest_stop), the stream
  * leaves g_rest_resume set, the watcher or the idle loop's own clock check
  * sees the wake (g_rest_wake) and the idle loop connects again. */
-static volatile int g_rest_stop, g_rest_resume, g_rest_wake;
+static volatile int g_rest_stop, g_rest_resume, g_rest_wake, g_rest_down;
 static void prefs_forget(const unsigned char addr[6]);
 
 /* Deletes everything saved for addr: key (paired.ini, headset.ini when it
@@ -2137,13 +2137,18 @@ static void *rest_thread(void *arg)
     while (!g_game_quit && !hb_stop_requested()) {
         long m = now_ms(), w = wall_ms();
         int woke = hb_resume_gap(pm, m, pw, w, HB_WAKE_GAP_MS);
+        int was_down = r.down;
         int a = hb_rest_step(&r, hb_rest_sys_going_down(), woke, g_stream_up, m);
         pm = m;
         pw = w;
+        g_rest_down = r.down;
         if (a == HB_REST_STOP) {
             log_line("rest: console going to rest mode — stopping the stream");
             g_rest_stop = 1;
-        } else if (a == HB_REST_RESUME) {
+        } else if (!was_down && r.down) {
+            log_line("rest: console going to rest mode, releasing Bluetooth controller");
+        }
+        if (a == HB_REST_RESUME || (was_down && !r.down)) {
             log_line("rest: awake again");
             g_rest_wake = 1;
         }
@@ -2164,6 +2169,10 @@ static void *usb_thread(void *arg)
     int i;
     (void)arg;
     while (!g_game_quit && !hb_stop_requested()) {
+        if (g_rest_down) {
+            usleep(250 * 1000);
+            continue;
+        }
         unsigned s = hci_usb_node_sig();
         long now = now_ms();
         if (s != sig || now - last >= 15000) {
@@ -4296,12 +4305,21 @@ int main(void)
     /* Stream until stopped; reconnect after a drop or failure. The web
      * page can pause (Disconnect) and resume (Connect). */
     for (;;) {
-        int r, paused, want_ad = 0;
+        int r, paused, want_ad = 0, from_rest = 0;
+        if (g_rest_down) {
+            if (asess) { a2dp_close(asess); asess = NULL; }
+            if (hci.ops && hci.ops->close) hci.ops->close(hci.ctx);
+            memset(&hci, 0, sizeof hci);
+            log_line("rest: Bluetooth controller closed, waiting for wake");
+            while (g_rest_down && !hb_stop_requested()) usleep(250 * 1000);
+            if (hb_stop_requested()) { rc = 0; break; }
+            from_rest = 1;
+        }
         CTL_LOCK(&g_ctl);
         want_ad = g_ctl.req_adapter;
         if (want_ad) g_ctl.req_adapter = 0;
         CTL_UNLOCK(&g_ctl);
-        if (want_ad || transport_dead(hci)) {
+        if (want_ad || from_rest || !hci.ops || transport_dead(hci)) {
             int ac_on;
             CTL_LOCK(&g_ctl);
             paused = g_ctl.paused;
@@ -4338,7 +4356,7 @@ int main(void)
             CTL_LOCK(&g_ctl);
             ad = g_ctl.req_adapter;
             CTL_UNLOCK(&g_ctl);
-            if (ad) continue;
+            if (ad || g_rest_down) continue;
         }
         CTL_LOCK(&g_ctl);
         paused = g_ctl.paused;
@@ -4407,6 +4425,7 @@ int main(void)
             for (;;) {
                 int go;
                 if (hb_stop_requested()) break;
+                if (g_rest_down) break;                  /* release USB before suspend */
                 if (transport_dead(hci)) break;          /* reopened at the top */
                 if (away_armed && !auto_ok) {
                     if (!g_case_on || now_ms() >= g_case_until) {
