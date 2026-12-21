@@ -4,6 +4,7 @@
 #define HEARBRIDGE_AVDTP_H
 
 #include "btlink.h"
+#include "lhdc.h"
 
 #include <stdint.h>
 
@@ -20,19 +21,24 @@
 #define HB_XQ_LOW_BP  30   /* auto drops XQ when it cannot get above this */
 #define HB_HQ_MAX_BP  64
 typedef struct {
-    uint8_t cfg[4];         /* SBC codec IE to configure */
+    uint8_t cfg[16];        /* SBC (4B) or LHDC (14B) codec IE to configure */
+    int cfg_len;
     uint8_t ldac_cfg[2];    /* LDAC frequency + channel bits */
     int codec;              /* HB_CODEC_* */
     int start_bp, ceil;     /* first bitpool, highest the controller may use */
     int avail;              /* bit per codec id the sink can take */
-    const char *name;       /* "SBC", "SBC HQ", "SBC-XQ", "LDAC" */
+    const char *name;       /* "SBC", "SBC HQ", "SBC-XQ", "LDAC", "LHDC" */
+    lhdc_config lhdc;       /* LHDC: chosen configuration */
 } avdtp_codec_pick;
 typedef struct {
     int seid;               /* active sink SEID (ACP) */
     int sbc_seid;           /* sink SEID for SBC (-1 if none) */
     int ldac_seid;          /* sink SEID for LDAC (-1 if none) */
+    int lhdc_seid;          /* sink SEID for LHDC (-1 if none) */
     uint8_t sbc_caps[4];    /* raw SBC codec info element */
     int have_sbc;
+    uint8_t lhdc_caps[LHDC_CIE_LEN]; /* raw LHDC codec information element */
+    int have_lhdc;
     int bitpool_min, bitpool_max;
     int have_ldac;          /* sink advertises Sony LDAC */
     uint8_t ldac_freq;      /* LDAC sampling-frequency mask */
@@ -42,6 +48,8 @@ typedef struct {
     int joint_stereo;       /* prefer joint stereo when offered */
     int delay_report;       /* sink lists the Delay Reporting capability */
 } avdtp_sink_info;
+
+int avdtp_parse_codec_caps(const uint8_t *caps, int len, avdtp_sink_info *sink);
 
 typedef struct {
     btlink *link;
@@ -56,9 +64,12 @@ typedef struct {
     /* negotiated SBC config (4 bytes) */
     uint8_t sbc_cfg[4];
     uint8_t ldac_cfg[2];    /* negotiated LDAC frequency + channel bits */
+    uint8_t lhdc_cfg[LHDC_CIE_LEN];
+    int lhdc_cfg_len;
     int bitpool;            /* starting bitpool */
     int bitpool_lo, bitpool_hi; /* configured range (equal = fixed) */
     uint16_t rtp_seq;
+    uint8_t lhdc_seq;       /* LHDC media-header sequence (AOSP buf_seq) */
     uint32_t rtp_ts;
     uint32_t rtp_ssrc;
     int in_cmd;             /* our command is waiting for its response */
@@ -70,6 +81,8 @@ typedef struct {
     int remote_cfg;           /* the headset configured our SEP itself (SET_CONFIGURATION) */
     int remote_seid;          /* its SEID from that SET_CONFIGURATION */
     uint8_t remote_sbc[4];    /* the SBC configuration it chose */
+    uint8_t remote_lhdc[LHDC_CIE_LEN];
+    int remote_lhdc_len;
     int remote_open;          /* the headset sent OPEN */
     int unsupported_format;   /* the sink cannot take 48 kHz stereo SBC */
     int want_codec, no_xq;    /* request (HB_CODEC_*), see avdtp_sbc_pick() */

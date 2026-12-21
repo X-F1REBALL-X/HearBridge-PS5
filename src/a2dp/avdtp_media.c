@@ -2,9 +2,67 @@
  * tests build the exact bytes the console sends. Developed by X-F1REBALL-X. */
 #include "avdtp.h"
 #include "hsprefs.h"
+#include "ldac.h"
+
+#ifdef HB_AVDTP_MEDIA_TEST
+#define MEDIA_LOG(...) ((void)0)
+#else
+#include "log.h"
+#define MEDIA_LOG(...) log_line(__VA_ARGS__)
+#endif
 
 #include <stdio.h>
 #include <string.h>
+
+int avdtp_parse_codec_caps(const unsigned char *caps, int len, avdtp_sink_info *sink)
+{
+    int i = 0, found = 0;
+    hb_ldac_caps lc;
+
+    sink->delay_report = 0;
+    while (i + 1 < len) {
+        unsigned char cat = caps[i];
+        unsigned char clen = caps[i + 1];
+        if (i + 2 + clen > len) break;
+        if (cat == 0x07 && clen >= 2) {
+            unsigned char mt = caps[i + 2];
+            unsigned char ct = caps[i + 3];
+            unsigned char media = (unsigned char)((mt >> 4) & 0x0F);
+            if (clen == LHDC_CIE_LOSC_VAL && (mt >> 4) == 0 && ct == 0xFF) {
+                lhdc_config cfg;
+                const char *why = NULL;
+                if (lhdc_parse_cie(caps + i + 1, clen + 1, &cfg, &why)) {
+                    memcpy(sink->lhdc_caps, caps + i + 1, LHDC_CIE_LEN);
+                    sink->have_lhdc = 1;
+                    found = 1;
+                    MEDIA_LOG("avdtp: LHDC v5 %d Hz, %d-bit, %d-%d kbps%s",
+                              cfg.sample_rate, cfg.bits, cfg.min_kbps,
+                              cfg.max_kbps, cfg.ll ? ", low latency" : "");
+                } else {
+                    MEDIA_LOG("avdtp: LHDC capability ignored: %s", why ? why : "?");
+                }
+            } else if (media == 0 && ct == 0 && clen >= 6) {
+                memcpy(sink->sbc_caps, caps + i + 4, 4);
+                sink->have_sbc = 1;
+                sink->bitpool_min = caps[i + 6];
+                sink->bitpool_max = caps[i + 7];
+                found = 1;
+            }
+        } else if (cat == 0x08) {
+            sink->delay_report = 1;
+        }
+        i += 2 + clen;
+    }
+    if (hb_ldac_parse_caps(caps, len, &lc)) {
+        sink->have_ldac = 1;
+        sink->ldac_freq = lc.freq_mask;
+        sink->ldac_chan = lc.chan_mask;
+        found = 1;
+        MEDIA_LOG("avdtp: LDAC frequencies %#04x channels %#04x",
+                  lc.freq_mask, lc.chan_mask);
+    }
+    return found;
+}
 
 int avdtp_sbc_pick_mode(unsigned char caps0, int *joint, const char **why)
 {
@@ -102,8 +160,16 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
                       unsigned char *pkt, int pkt_max)
 {
     int nf = n_sbc_frames > 0 ? n_sbc_frames : 1;
-    if (!s || len <= 0 || 13 + len > pkt_max) return 0;
-    if (nf > 15) nf = 15;              /* 4-bit NUM field, non-fragmented */
+    int codec = s ? s->codec.codec : HB_CODEC_SBC;
+    int lhdc = codec == HB_CODEC_LHDC;
+    int hdr = lhdc ? 14 : 13;
+
+    if (!s || len <= 0 || hdr + len > pkt_max) return 0;
+    if (lhdc) {
+        if (nf > LHDC_HDR_FRAMES_MAX) return 0;
+    } else if (nf > 15) {
+        nf = 15;                       /* 4-bit NUM field, non-fragmented */
+    }
     /* RTP (RFC 3550): V=2 P=0 X=0 CC=0 | M=0 PT=96 | seq | ts | SSRC */
     pkt[0] = 0x80;
     pkt[1] = 0x60;
@@ -117,12 +183,17 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
     pkt[9] = (unsigned char)(s->rtp_ssrc >> 16);
     pkt[10] = (unsigned char)(s->rtp_ssrc >> 8);
     pkt[11] = (unsigned char)s->rtp_ssrc;
-    /* A2DP SBC media payload header: F=S=L=RFA=0, NUM = frame count */
-    pkt[12] = (unsigned char)(nf & 0x0F);
-    memcpy(pkt + 13, sbc_frames, (size_t)len);
+    if (lhdc) {
+        /* AOSP layer_specific = (sequence << 8) | (frames << 2). */
+        pkt[12] = (unsigned char)((nf << 2) & 0xFF);
+        pkt[13] = (unsigned char)(s->lhdc_seq++);
+    } else {
+        pkt[12] = (unsigned char)(nf & 0x0F);
+    }
+    memcpy(pkt + hdr, sbc_frames, (size_t)len);
     s->rtp_seq++;
     s->rtp_ts += (uint32_t)(samples_in_packet > 0 ? samples_in_packet : 128);
-    return 13 + len;
+    return hdr + len;
 }
 
 /* Dump format: "HBMD1\n" magic, 4-byte SBC IE (as configured), then per
