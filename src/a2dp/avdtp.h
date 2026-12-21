@@ -91,6 +91,7 @@ typedef struct {
     uint8_t remote_lhdc[LHDC_CIE_LEN];
     int remote_lhdc_len;
     int remote_open;          /* the headset sent OPEN */
+    int acc_scan;             /* headset-initiated path codec scan: 0 n/a, 1 ok, -1 failed */
     int unsupported_format;   /* the sink cannot take 48 kHz stereo SBC */
     int want_codec, no_xq;    /* request (HB_CODEC_*), see avdtp_sbc_pick() */
     int held_codec, held_bp;  /* last codec/bitpool that held (0 = none) */
@@ -137,6 +138,11 @@ int avdtp_rebind(avdtp_session *s);
  * channel and ACL. 1 = streaming with the new codec; 0 = failed (the caller
  * falls back, see hb_cswitch). */
 int avdtp_switch_codec(avdtp_session *s, int want_codec, int no_xq);
+
+/* Headset-initiated link whose codec scan failed (acc_scan < 0): query the
+ * sink's SEPs again once the stream is steady (one short try per command)
+ * and add LDAC / LHDC / AAC to codec.avail. Returns 1 when avail changed. */
+int avdtp_rescan_codecs(avdtp_session *s);
 
 /* Build RTP + media header + payload into pkt; advances seq/ts. Returns bytes. */
 int  avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len,

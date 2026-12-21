@@ -2741,6 +2741,7 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     int lat_changed = 0;
     hb_latency lat;
     int cs_want = -1, cs_no_xq = 0, switched = 0;
+    int codec_rescanned = 0;  /* once per connection */
     int ldac_q_live = g_prefs.ldac_q;   /* preset in effect */
     int vol_applied = 0, vol_auto = 0;   /* headset volume sent once on connect */
     unsigned char forget_addr[6];        /* RUN_FORGOT: delete after the clean disconnect */
@@ -3150,6 +3151,7 @@ stream_setup:
     g_rest_resume = g_rest_wake = g_rest_stop = 0;
     for (;;) {
         int nframes, req_vol = -1, req_disc = 0, changed = 0, req_codec = -1, req_ldacq = -1;
+        int rescan_now = 0;
         float peak = 0.f;
         long now, ahead_ms;
 
@@ -3328,6 +3330,12 @@ stream_setup:
                 (g_ctl.codec_pref <= HB_CODEC_SBC ||
                  (av.codec.avail & (1 << g_ctl.codec_pref))))
                 req_codec = g_ctl.codec_pref;
+            /* Headset-initiated link whose codec scan failed: try it once
+             * more after the stream is steady (~3 s of packets). */
+            if (!codec_rescanned && av.acc_scan < 0 && pk.pkts >= 150) {
+                codec_rescanned = 1;
+                rescan_now = 1;
+            }
             if (lenc && g_ctl.ldac_q != ldac_q_live) req_ldacq = g_ctl.ldac_q;
             if (g_ctl.eq_seq != eq_seq) {
                 int on = g_ctl.eq_on, db[HB_EQ_NB];
@@ -3350,6 +3358,15 @@ stream_setup:
             do_rename = g_ctl.req_rename;
             CTL_UNLOCK(&g_ctl);
             if (do_rename) apply_rename(ini);
+            if (rescan_now && avdtp_rescan_codecs(&av)) {
+                CTL_LOCK(&g_ctl);
+                g_ctl.codec_avail = av.codec.avail;
+                CTL_UNLOCK(&g_ctl);
+                log_line("codec: late scan, headset now offers %s%s%s",
+                         (av.codec.avail & (1 << HB_CODEC_AAC)) ? "AAC " : "",
+                         (av.codec.avail & (1 << HB_CODEC_LDAC)) ? "LDAC " : "",
+                         (av.codec.avail & (1 << HB_CODEC_LHDC)) ? "LHDC" : "");
+            }
             if (changed) {
                 log_line("stream: headset volume %d/127 -> gain", v);
                 /* Moved on the headset itself: next time it starts there too

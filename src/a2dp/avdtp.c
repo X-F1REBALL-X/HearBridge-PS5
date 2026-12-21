@@ -379,7 +379,13 @@ static void discover_acceptor_codecs(avdtp_session *s)
     int rsp_len = 0, caps_len = 0, nseid, i, msg;
 
     msg = avdtp_cmd(s, AV_DISCOVER, NULL, 0, rsp, (int)sizeof rsp, &rsp_len);
-    if (msg != AV_MSG_ACCEPT || rsp_len < 2) return;
+    if (msg != AV_MSG_ACCEPT || rsp_len < 2) {
+        s->acc_scan = -1;
+        log_line("avdtp: codec scan of the headset failed (Discover msg=%d len=%d) — "
+                 "only SBC known for now", msg, rsp_len);
+        return;
+    }
+    s->acc_scan = 1;
     if (rsp_len > (int)sizeof disc) rsp_len = (int)sizeof disc;
     memcpy(disc, rsp, (size_t)rsp_len);
     nseid = rsp_len / 2;
@@ -1057,6 +1063,32 @@ void avdtp_teardown(avdtp_session *s)
     if (s->media_scid) btlink_chan_close(s->link, s->media_scid);
     if (s->sig_scid) btlink_chan_close(s->link, s->sig_scid);
     s->media_scid = s->sig_scid = 0;
+}
+
+int avdtp_rescan_codecs(avdtp_session *s)
+{
+    int before, quick;
+    if (!s || !s->link || !s->sig_scid || s->acc_scan >= 0) return 0;
+    if (!btlink_chan_is_open(s->link, s->sig_scid)) return 0;
+    before = s->codec.avail;
+    quick = s->quick;
+    s->quick = 1;                       /* one short try: audio keeps flowing */
+    log_line("avdtp: retrying the headset codec scan now that the stream is steady");
+    discover_acceptor_codecs(s);
+    s->quick = quick;
+    if (s->sink.have_aac) s->codec.avail |= 1 << HB_CODEC_AAC;
+    if (s->sink.have_lhdc) s->codec.avail |= 1 << HB_CODEC_LHDC;
+    if (s->sink.have_ldac) {
+        hb_ldac_caps lc;
+        uint8_t c[2];
+        const char *w = NULL;
+        memset(&lc, 0, sizeof lc);
+        lc.present = 1;
+        lc.freq_mask = s->sink.ldac_freq;
+        lc.chan_mask = s->sink.ldac_chan;
+        if (hb_ldac_pick(&lc, c, &w)) s->codec.avail |= 1 << HB_CODEC_LDAC;
+    }
+    return s->codec.avail != before;
 }
 
 int avdtp_switch_codec(avdtp_session *s, int want_codec, int no_xq)
