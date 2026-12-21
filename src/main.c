@@ -2874,15 +2874,14 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
 
 stream_setup:
     if (want_codec != HB_CODEC_AUTO && av.codec.codec != want_codec) {
-        /* The headset cannot take what was picked: plain SBC, and the page
-         * and this headset's settings say so. */
-        log_line("codec: %s does not fit this headset — using %s", hb_codec_key(want_codec),
+        /* The headset did not end up on what was asked: stream what we have
+         * now (plain SBC). Keep the user's saved codec choice untouched —
+         * caps may not have been discovered yet (acceptor path) or this is a
+         * transient fallback; the loop below switches to it once it shows up
+         * in codec_avail. */
+        log_line("codec: %s not active (using %s for now)", hb_codec_key(want_codec),
                  hb_codec_key(av.codec.codec));
         want_codec = av.codec.codec;
-        CTL_LOCK(&g_ctl);
-        g_ctl.codec_pref = want_codec;
-        g_ctl.prefs_dirty = 1;
-        CTL_UNLOCK(&g_ctl);
     }
     memset(&scfg, 0, sizeof scfg);
     scfg.sample_rate = av.sink.sample_rate ? av.sink.sample_rate : 48000;
@@ -3262,7 +3261,10 @@ stream_setup:
                     lat_changed = 1;
                 }
             }
-            if (g_ctl.codec_pref != want_codec) req_codec = g_ctl.codec_pref;
+            if (g_ctl.codec_pref != want_codec &&
+                (g_ctl.codec_pref <= HB_CODEC_SBC ||
+                 (av.codec.avail & (1 << g_ctl.codec_pref))))
+                req_codec = g_ctl.codec_pref;
             if (lenc && g_ctl.ldac_q != ldac_q_live) req_ldacq = g_ctl.ldac_q;
             if (g_ctl.eq_seq != eq_seq) {
                 int on = g_ctl.eq_on, db[HB_EQ_NB];

@@ -363,6 +363,48 @@ static int get_caps_for_seid(avdtp_session *s, int seid,
     return msg;
 }
 
+/* Acceptor path only: the headset drove SET_CONFIGURATION (SBC), so the
+ * initiator Discover/GetCaps scan never ran and codec_avail would wrongly
+ * show SBC only. Query the sink's SEPs read-only (no SetConfiguration, so
+ * the stream the headset just set up is not disturbed) and merge any
+ * LDAC / LHDC it advertises into s->sink, so the page shows them and the
+ * saved preferred codec can be switched to in place. Failure-tolerant: on
+ * any error the accepted SBC stream is kept as-is. */
+static void discover_acceptor_codecs(avdtp_session *s)
+{
+    unsigned char rsp[256], caps[256], disc[64];
+    int rsp_len = 0, caps_len = 0, nseid, i, msg;
+
+    msg = avdtp_cmd(s, AV_DISCOVER, NULL, 0, rsp, (int)sizeof rsp, &rsp_len);
+    if (msg != AV_MSG_ACCEPT || rsp_len < 2) return;
+    if (rsp_len > (int)sizeof disc) rsp_len = (int)sizeof disc;
+    memcpy(disc, rsp, (size_t)rsp_len);
+    nseid = rsp_len / 2;
+    for (i = 0; i < nseid; i++) {
+        int seid, in_use, tsep, media;
+        avdtp_sink_info tmp;
+        parse_sep(disc + i * 2, &seid, &in_use, &tsep, &media);
+        if (tsep != 1 || media != 0) continue;       /* Audio Sink only */
+        memset(&tmp, 0, sizeof tmp);
+        if (get_caps_for_seid(s, seid, caps, (int)sizeof caps, &caps_len) != AV_MSG_ACCEPT)
+            continue;
+        avdtp_parse_codec_caps(caps, caps_len, &tmp);
+        if (tmp.have_ldac && !s->sink.have_ldac) {
+            s->sink.have_ldac = 1;
+            s->sink.ldac_seid = seid;
+            s->sink.ldac_freq = tmp.ldac_freq;
+            s->sink.ldac_chan = tmp.ldac_chan;
+            log_line("avdtp: LDAC on SEID %d (acceptor scan)", seid);
+        }
+        if (tmp.have_lhdc && !s->sink.have_lhdc) {
+            s->sink.have_lhdc = 1;
+            s->sink.lhdc_seid = seid;
+            memcpy(s->sink.lhdc_caps, tmp.lhdc_caps, LHDC_CIE_LEN);
+            log_line("avdtp: LHDC on SEID %d (acceptor scan)", seid);
+        }
+    }
+}
+
 static int pick_codec_config(avdtp_session *s, int want)
 {
     const char *why = NULL;
@@ -555,7 +597,10 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
         s->sink.bitpool_max = s->remote_sbc[3];
         s->sink.have_sbc = 1;
         s->sink.delay_report = s->delay_on;
-        if (!pick_codec_config(s, s->want_codec)) {
+        /* Learn LDAC / LHDC the sink also offers, so codec_avail is right
+         * and the saved preferred codec can be switched to (read-only). */
+        discover_acceptor_codecs(s);
+        if (!pick_codec_config(s, HB_CODEC_SBC)) {
             s->unsupported_format = 1;
             return 0;
         }
