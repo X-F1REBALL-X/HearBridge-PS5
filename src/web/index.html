@@ -1778,7 +1778,8 @@ patchList('devlist',rows,'<p class="k">'+esc(t('noDevices'))+'</p>')})}
 function pct(v){return Math.round(v)+'%'}
 function uiFromGain(p){p=+p||0;return p<=100?p:Math.round(100+(p-100)/4)}
 function gainFromUi(u){u=+u||0;return u<=100?100:Math.round(100+(u-100)*4)}
-function uiFromStatus(S){paintUsbTile(S);/*usb*/if(!S)return 0;if(S.gain_pct>100)return uiFromGain(S.gain_pct);if(S.headset_volume>=0)return Math.round(S.headset_volume*100/127);if(S.gain_pct>=0)return S.gain_pct;return 0}
+function hasHsVol(S){return !!(S&&S.headset_volume>=0)}
+function uiFromStatus(S){paintUsbTile(S);/*usb*/if(!S)return 0;if(S.gain_pct>100)return uiFromGain(S.gain_pct);if(hasHsVol(S))return Math.round(S.headset_volume*100/127);if(S.gain_pct>=0)return S.gain_pct;return 0}
 function paintGainUi(u){$('gv').textContent=pct(u);var hi=+u>150,b=$('gvboost');if(b){var on=+u>100;b.hidden=!on;b.textContent=on?'BOOST':''}$('gv').className='big'+(hi?' hi':'');$('gain').className=hi?'hi':'';var n=$('gvnote');if(n){n.textContent=t(hi?'boostWarn':'volumeOneHint');n.className='vnote'+(hi?' warn':'')}}
 function chipTip(s){return /^3D Audio/.test(s)?'3D Audio (USB): the sound is taken from the USB headphones output, so Tempest 3D is kept.':s=='Stereo'?'Stereo: the regular console stereo mix.':/^bitpool/i.test(s)?'Bitpool: SBC quality setting. Higher sounds better but needs more Bluetooth bandwidth.':/frames\/packet/i.test(s)?'Frames per packet: SBC audio frames sent in each Bluetooth packet.':/^SBC/.test(s)?'SBC: the Bluetooth audio codec in use. HQ and XQ are higher bitrate modes.':/ Hz$/.test(s)?'Sample rate of the audio stream.':/absolute volume/i.test(s)?'Absolute volume: the headset takes its level straight from the console.':/^notifications/i.test(s)?'Notifications: the headset reports volume and button changes back.':''}
 function chips(a){var h='',i,tp;for(i=0;i<a.length;i++){tp=chipTip(a[i][0]);h+='<span class="chip'+(a[i][1]?' '+a[i][1]:'')+'"'+(tp?' title="'+esc(tp)+'"':'')+'>'+esc(a[i][0])+'</span>'}return h}
@@ -2029,11 +2030,11 @@ busyE=1;eqPaint(PRESETS[p],1);eqSend(PRESETS[p],1)}})(pi);
 $('eqon').onclick=function(){var on=!(S&&S.eq&&S.eq.on);togAct(this,on);eqSend(eqVals(),on)};
 var gainSent=-1,gainVolSent=-1,gainHsSent=-1,gainPushing=0,gainPend=0,gainLt=0,gainLq=0,gainDrag=0,gainT=0;
 function gainPush(live){
-var el=$('gain'),u=+el.value||0,g=gainFromUi(u),hs=u<=100?Math.round(u*127/100):127;
-var wantG=u<=100?100:g,wantHs=u<=100?hs:127;
+var el=$('gain'),u=+el.value||0,g=gainFromUi(u),useHs=hasHsVol(S),hs=u<=100?Math.round(u*127/100):127;
+var wantG=u<=100?(useHs?100:u):g,wantHs=u<=100?hs:127;
 if(live&&u===gainSent)return;
 if(gainPushing){gainPend=live?1:2;return}
-var sendG=!live||wantG!==gainVolSent,sendHs=!live||wantHs!==gainHsSent;
+var sendG=!live||wantG!==gainVolSent,sendHs=useHs&&(!live||wantHs!==gainHsSent);
 if(!sendG&&!sendHs){if(!gainDrag)busyG=0;return}
 gainPushing=1;busyG=1;gainT=Date.now();gainSent=u;paintGainUi(u);
 var left=(sendG?1:0)+(sendHs?1:0);
@@ -2059,7 +2060,7 @@ $('latauto').onclick=function(){var au=S&&S.lat_extra&&S.lat_extra.auto;togAct(t
 function markLat(){latTouch=1;$('latt').textContent=$('lat').value+' ms';pushLat($('lat').value)}
 $('lat').oninput=markLat;$('lat').onchange=markLat;
 $('lat').onmouseup=markLat;$('lat').ontouchend=markLat;$('lat').onpointerup=markLat;
-for(var cj=0;cj<6;cj++)$('cd'+cj).onclick=(function(m){return function(){if(this.disabled)return;for(var k=0;k<5;k++)togAct($('cd'+k),k===m);act('/api/codec?mode='+m)}})(cj);
+for(var cj=0;cj<6;cj++)$('cd'+cj).onclick=(function(m){return function(){if(this.disabled)return;for(var k=0;k<6;k++)togAct($('cd'+k),k===m);act('/api/codec?mode='+m)}})(cj);
 for(var qj=0;qj<3;qj++)$('lq'+qj).onclick=(function(m){return function(){for(var k=0;k<3;k++)togAct($('lq'+k),k===m);act('/api/ldacq?q='+m)}})(qj);
 $('adauto').onclick=function(){pickAd('auto')};$('adint').onclick=function(){pickAd('internal')};$('adusb').onclick=function(){pickAd('usb')};
 function armScan(){scanLive=Date.now()+12000;$('scanning').style.display='';devices()}
