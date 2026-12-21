@@ -2,8 +2,10 @@
 // runs src/web/index.html against a fake DOM/XHR; reads must be GET, every
 // action a POST carrying the page token, a 403 shows the reload hint.
 const fs = require('fs');
-const html = fs.readFileSync(process.argv[2], 'utf8');
-const i18n = fs.readFileSync(process.argv[3], 'utf8');
+// CRLF from an editor on Windows must not change the result (the build reads
+// with Python, which turns CRLF into LF too).
+const html = fs.readFileSync(process.argv[2], 'utf8').replace(/\r\n/g, '\n');
+const i18n = fs.readFileSync(process.argv[3], 'utf8').replace(/\r\n/g, '\n');
 let js = html.match(/<script>([\s\S]*)<\/script>/)[1].replace('/*I18N*/', i18n);
 js = js.replace(/HBTOKENx{25}/, 'deadbeefdeadbeefdeadbeefdeadbeef');
 const els = {};
