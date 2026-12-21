@@ -45,6 +45,7 @@ void AacInitDefaultConfig(AACENC_CONFIG *config)
   config->nChannelsOut    = 2;
   config->bitRate         = 128000;
   config->bandWidth       = 0;
+  config->maxFrameBits    = 0;
 }
 
 /********************************************************************************
@@ -106,6 +107,9 @@ Word16  AacEncOpen(  AAC_ENCODER*      hAacEnc,        /* pointer to an encoder 
     qcInit.elInfo = &hAacEnc->elInfo;
 
     qcInit.maxBits = (Word16) (MAXBITS_COEF*elInfo->nChannelsInEl);
+    /* HearBridge: a frame must fit one A2DP media packet. */
+    if (config.maxFrameBits > 0 && config.maxFrameBits < qcInit.maxBits)
+      qcInit.maxBits = config.maxFrameBits;
     qcInit.bitRes = qcInit.maxBits;
     qcInit.averageBits = (Word16) ((config.bitRate * FRAME_LEN_LONG) / config.sampleRate);
 

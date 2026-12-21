@@ -43,6 +43,7 @@ typedef  struct {
   Word16   nChannelsOut;          /* number of channels on output (1,2) */
   Word16   bandWidth;             /* targeted audio bandwidth in Hz */
   Word16   adtsUsed;			  /* whether write adts header */
+  Word16   maxFrameBits;          /* HearBridge: cap on one frame, 0 = none */
 } AACENC_CONFIG;
 
 

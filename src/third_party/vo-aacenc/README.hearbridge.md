@@ -36,7 +36,18 @@ build files. `voAMRWB.h` (an unrelated codec) was dropped.
 
 ## Local changes
 
-None to the source. The only portability note: `aacenc/src/tns.c` uses the
+1. **Per-frame size cap.** An A2DP media packet carries one AAC frame and
+   must not exceed the sink's L2CAP MTU (672 bytes on many headsets). With
+   the stock 6144-bit-per-channel reservoir, frames on transients reached
+   ~764 bytes at ~207 kbps. Added `AACENC_PARAM.maxFrameBytes` (voAAC.h),
+   `AACENC_CONFIG.maxFrameBits` (aacenc_core.h, default 0 = off), applied in
+   `AacEncOpen` (aacenc_core.c, caps `qcInit.maxBits`) and in `QCInit`
+   (qc_main.c, caps the element's `maxBits`, `maxBitResBits` and
+   `bitResLevel`, because `InitElementBits` uses the fixed constant). With
+   the cap no frame exceeds it; the average bit rate is unchanged.
+   Marked `HearBridge:` in the source.
+
+The only portability note: `aacenc/src/tns.c` uses the
 BSD `__unused` attribute, which the prospero/FreeBSD sysroot provides. The
 host unit test (`make test-aac`) builds with gcc, which does not, so that
 target passes `-D__unused=__attribute__((__unused__))`. The PS5 build needs

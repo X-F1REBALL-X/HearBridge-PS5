@@ -127,7 +127,7 @@ int main(void)
 
     /* 7. Encode 48 kHz stereo PCM -> LATM AudioMuxElements. */
     {
-        hb_aac_enc *e = hb_aac_enc_open(48000, 2, 256000, 1);
+        hb_aac_enc *e = hb_aac_enc_open(48000, 2, 256000, 1, 0);
         int frames_out = 0, f, good_latm = 0, last_len = 0;
         int16_t pcm[1024 * 2];
         CHECK(e != NULL, "enc: open 48k stereo 256 kbps LATM");
@@ -155,7 +155,7 @@ int main(void)
 
     /* 8. Raw-AU mode (no LATM). */
     {
-        hb_aac_enc *e = hb_aac_enc_open(48000, 2, 256000, 0);
+        hb_aac_enc *e = hb_aac_enc_open(48000, 2, 256000, 0, 0);
         int f, got = 0, used, len;
         int16_t pcm[1024 * 2];
         uint8_t out[2048];
@@ -164,6 +164,33 @@ int main(void)
             if (hb_aac_enc_encode(e, pcm, 1024, &used, out, (int)sizeof out, &len) == 1 && len > 0)
                 got = 1;
         CHECK(e && got, "enc: raw-AU mode returns AAC frames");
+        hb_aac_enc_close(e);
+    }
+
+    /* 9. A 672-byte media MTU: frames capped at 650 bytes never exceed it,
+     *    even on transients that drain the bit reservoir (measured before
+     *    the cap: 764-byte peaks at ~207 kbps). */
+    {
+        hb_aac_enc *e = hb_aac_enc_open(48000, 2, 219000, 0, 648);
+        int f, i, used, len, n = 0, over = 0, maxl = 0;
+        int16_t pcm[1024 * 2];
+        uint8_t out[2048];
+        unsigned r = 12345;
+        for (f = 0; e && f < 1500; f++) {
+            for (i = 0; i < 2048; i++) {
+                int v;
+                r = r * 1103515245u + 12345u;
+                v = (int)((r >> 16) & 0x7fff) - 16384;
+                pcm[i] = (int16_t)((f % 50) < 5 ? v * 2 : v / 8 + (((i / 3) % 40) < 20 ? 3000 : -3000));
+            }
+            if (hb_aac_enc_encode(e, pcm, 1024, &used, out, (int)sizeof out, &len) == 1) {
+                n++;
+                if (len > maxl) maxl = len;
+                if (len > 648) over++;
+            }
+        }
+        printf("     (capped 648 B: %d frames, largest %d B)\n", n, maxl);
+        CHECK(e && n > 1000 && over == 0, "enc: frame cap holds on transients (fits a 672-byte MTU)");
         hb_aac_enc_close(e);
     }
 

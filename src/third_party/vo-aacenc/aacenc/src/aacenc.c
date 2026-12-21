@@ -338,6 +338,9 @@ VO_U32 VO_API voAACEncSetParam(VO_HANDLE hCodec, VO_S32 uParamID, VO_PTR pData)
 		config.nChannelsIn = pAAC_param->nChannels;
 		config.nChannelsOut = pAAC_param->nChannels;
 		config.sampleRate = pAAC_param->sampleRate;
+		config.maxFrameBits = (Word16)(pAAC_param->maxFrameBytes > 0 &&
+		                               pAAC_param->maxFrameBytes < 4000 ?
+		                               pAAC_param->maxFrameBytes * 8 : 0);
 
 		/* check the channel */
 		if(config.nChannelsIn< 1  || config.nChannelsIn > MAX_CHANNELS  ||

@@ -13,8 +13,11 @@ typedef struct hb_aac_enc hb_aac_enc;
 
 /* 48 kHz stereo only (the capture format). bitrate is bits/s; latm != 0
  * wraps each frame in a LATM AudioMuxElement, otherwise raw AAC AUs are
- * returned. Returns NULL on bad parameters or encoder failure. */
-hb_aac_enc *hb_aac_enc_open(int sample_rate, int channels, int bitrate, int latm);
+ * returned. max_au_bytes > 0 caps every raw AAC frame (the bit reservoir
+ * never lets one grow past it), so a frame always fits a media packet;
+ * 0 = the AAC maximum. Returns NULL on bad parameters or encoder failure. */
+hb_aac_enc *hb_aac_enc_open(int sample_rate, int channels, int bitrate, int latm,
+                            int max_au_bytes);
 void hb_aac_enc_close(hb_aac_enc *e);
 
 /* Samples per channel in one AAC frame (1024). */

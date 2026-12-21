@@ -236,6 +236,17 @@ Word16 QCInit(QC_STATE *hQC,
                   init->averageBits,
                   hQC->globStatBits);
 
+  /* HearBridge: a capped frame size (init->maxBits below the AAC maximum)
+   * also bounds the element's bit reservoir, so no frame can exceed it. */
+  if (init->maxBits < hQC->elementBits.maxBits) {
+    Word16 res = init->maxBits - init->averageBits;
+    if (res < 0) res = 0;
+    res = res - (res & 7);
+    hQC->elementBits.maxBits = init->maxBits;
+    hQC->elementBits.maxBitResBits = res;
+    hQC->elementBits.bitResLevel = res;
+  }
+
   /* threshold parameter init */
   AdjThrInit(&hQC->adjThr,
              init->meanPe,

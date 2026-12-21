@@ -2972,27 +2972,30 @@ stream_setup:
                  g_prefs.ldac_q == 1 ? "SQ" : "MQ",
                  hb_ldac_kbps_now(lenc), mtu);
     } else if (av.codec.codec == HB_CODEC_AAC) {
-        /* Clamp the AAC bit rate so one AudioMuxElement fits the media MTU
-         * (RTP 12 + ~9 B LATM header) with VBR headroom, and never drops on
-         * a 672-byte-MTU headset. 1024 samples @ 48 kHz = 21.33 ms/frame. */
-        int payload = (int)mtu - 12;
-        int max_au = payload - 9;
-        int cap_br = max_au > 16 ? (int)((long)max_au * 48000L * 8 / 1024 * 85 / 100) : 96000;
-        int br = (int)av.codec.aac.bitrate;
+        /* One AudioMuxElement per media packet: RTP 12 + LATM header and
+         * PayloadLengthInfo (<= 10 B) + the AAC frame. The encoder caps every
+         * frame at max_au (its bit reservoir cannot exceed it), so nothing is
+         * ever larger than the MTU; the average runs at 95% of that cap
+         * (672 MTU -> 650 B frames, ~231 kbps). 1024 samples = 21.33 ms. */
+        int max_au = (int)mtu - 12 - 10;
+        int cap_br, br = (int)av.codec.aac.bitrate;
         int floor_br = 96000;
+        if (max_au < 64) max_au = 64;
+        cap_br = (int)((long)max_au * 8 * 48000L / 1024 * 95 / 100);
         /* never below 96 kbps, unless the sink's own ceiling is lower */
         if (av.sink.aac.max_bitrate && (int)av.sink.aac.max_bitrate < floor_br)
             floor_br = (int)av.sink.aac.max_bitrate;
+        if (floor_br > cap_br) floor_br = cap_br;
         if (br > cap_br) br = cap_br;
         if (br < floor_br) br = floor_br;
-        acenc = hb_aac_enc_open(48000, 2, br, 1);
+        acenc = hb_aac_enc_open(48000, 2, br, 1, max_au);
         if (!acenc) {
             log_line("stream: AAC encoder open failed (media MTU %u, %d kbps)", mtu, br / 1000);
             goto done;
         }
         av.codec.aac.bitrate = (uint32_t)br;
-        log_line("stream: AAC-LC encoder open, %d kbps (MTU cap %d kbps), media MTU %u",
-                 hb_aac_enc_bitrate(acenc) / 1000, cap_br / 1000, mtu);
+        log_line("stream: AAC-LC encoder open, %d kbps (MTU cap %d kbps, frames <= %d B), media MTU %u",
+                 hb_aac_enc_bitrate(acenc) / 1000, cap_br / 1000, max_au, mtu);
     } else {
         scfg.bitpool = av.bitpool;
         scfg.blocks = 16;

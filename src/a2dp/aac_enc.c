@@ -94,7 +94,8 @@ static int latm_wrap(const uint8_t *au, int au_len, uint8_t *out, int out_max)
     return b.ok ? bw_bytes(&b) : 0;
 }
 
-hb_aac_enc *hb_aac_enc_open(int sample_rate, int channels, int bitrate, int latm)
+hb_aac_enc *hb_aac_enc_open(int sample_rate, int channels, int bitrate, int latm,
+                            int max_au_bytes)
 {
     hb_aac_enc *e;
     VO_CODEC_INIT_USERDATA ud;
@@ -126,6 +127,7 @@ hb_aac_enc *hb_aac_enc_open(int sample_rate, int channels, int bitrate, int latm
     param.bitRate = bitrate;
     param.nChannels = (short)channels;
     param.adtsUsed = 0;                 /* raw AU; LATM is added here */
+    param.maxFrameBytes = max_au_bytes > 0 ? max_au_bytes : 0;
     if (e->api.SetParam(e->h, VO_PID_AAC_ENCPARAM, &param) != VO_ERR_NONE) {
         e->api.Uninit(e->h);
         free(e);

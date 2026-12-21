@@ -46,6 +46,7 @@ typedef  struct {
   int	  bitRate;             /*! encoder bit rate in bits/sec */
   short   nChannels;		   /*! number of channels on input (1,2) */
   short   adtsUsed;			   /*! whether write adts header */
+  int     maxFrameBytes;       /*! HearBridge: cap on one raw AAC frame, 0 = none */
 } AACENC_PARAM;
 
 /* AAC Param ID */
