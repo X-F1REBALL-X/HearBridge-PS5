@@ -51,7 +51,7 @@ test-lhdc:
 	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
 		-DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
 		-Isrc -Isrc/bt -Isrc/a2dp -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src \
-		tests/test_lhdc.c src/a2dp/lhdc.c src/a2dp/avdtp_media.c src/a2dp/ldac.c $(LHDC_SRCS) -lm \
+		tests/test_lhdc.c src/a2dp/lhdc.c src/a2dp/avdtp_media.c src/a2dp/ldac.c src/a2dp/aac.c $(LHDC_SRCS) -lm \
 		-o $(BUILD)/host/test_lhdc
 	$(BUILD)/host/test_lhdc
 
@@ -61,7 +61,7 @@ test-dump:
 	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
 		-DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
 		-Isrc -Isrc/a2dp -Isrc/bt -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src \
-		tests/test_media_dump.c src/a2dp/avdtp_media.c src/a2dp/sbc_enc.c src/a2dp/lhdc.c src/a2dp/ldac.c \
+		tests/test_media_dump.c src/a2dp/avdtp_media.c src/a2dp/sbc_enc.c src/a2dp/lhdc.c src/a2dp/ldac.c src/a2dp/aac.c \
 		$(LHDC_SRCS) -lm -o $(BUILD)/host/test_media_dump
 	$(BUILD)/host/test_media_dump $(BUILD)/host/media_dump.bin 200
 	python3 tests/decode_dump $(BUILD)/host/media_dump.bin $(BUILD)/host/media_dump.wav --expect-hz 1000
@@ -74,7 +74,7 @@ test-ldac:
 	cc -std=c11 -Wall -Wextra -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
 	  -DLHDCV5_MAX_SAMPLE_RATE=48000 -D_DEFAULT_SOURCE -DHB_AVDTP_MEDIA_TEST \
 	  -Isrc -Isrc/a2dp -Isrc/bt -Isrc/third_party/lhdcv5/include -Isrc/third_party/lhdcv5/src \
-	  tests/test_ldac.c src/a2dp/ldac.c src/a2dp/avdtp_media.c src/a2dp/lhdc.c $(LHDC_SRCS) \
+	  tests/test_ldac.c src/a2dp/ldac.c src/a2dp/avdtp_media.c src/a2dp/lhdc.c src/a2dp/aac.c $(LHDC_SRCS) \
 	  -lm -o $(BUILD)/host/test_ldac
 	$(BUILD)/host/test_ldac
 
@@ -145,7 +145,7 @@ test-aac:
 	@mkdir -p $(BUILD)/host/voaac
 	@for f in $(VOAAC_SRCS); do \
 		cc -std=c11 -w -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off \
-		   '-D__unused=__attribute__((__unused__))' $(VOAAC_INC) \
+		   '-D__unused=__attribute__((__unused__))' -DNDEBUG $(VOAAC_INC) \
 		   -c $$f -o $(BUILD)/host/voaac/$$(basename $$f .c).o || exit 1; \
 	done
 	cc -std=c11 -Wall -Wextra -O2 -Isrc -Isrc/a2dp $(VOAAC_INC) \

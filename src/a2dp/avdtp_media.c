@@ -41,6 +41,16 @@ int avdtp_parse_codec_caps(const unsigned char *caps, int len, avdtp_sink_info *
                 } else {
                     MEDIA_LOG("avdtp: LHDC capability ignored: %s", why ? why : "?");
                 }
+            } else if (media == 0 && ct == HB_AAC_CODEC_TYPE && clen >= HB_AAC_LOSC) {
+                hb_aac_caps ac;
+                if (hb_aac_parse_caps(caps + i, 2 + clen, &ac)) {
+                    sink->aac = ac;
+                    sink->have_aac = 1;
+                    found = 1;
+                    MEDIA_LOG("avdtp: AAC obj %#x freq %#x chan %#x max %u kbps%s",
+                              ac.obj_mask, ac.freq_mask, ac.chan_mask,
+                              ac.max_bitrate / 1000, ac.vbr ? " VBR" : "");
+                }
             } else if (media == 0 && ct == 0 && clen >= 6) {
                 memcpy(sink->sbc_caps, caps + i + 4, 4);
                 sink->have_sbc = 1;
@@ -162,11 +172,14 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
     int nf = n_sbc_frames > 0 ? n_sbc_frames : 1;
     int codec = s ? s->codec.codec : HB_CODEC_SBC;
     int lhdc = codec == HB_CODEC_LHDC;
-    int hdr = lhdc ? 14 : 13;
+    int aac = codec == HB_CODEC_AAC;
+    int hdr = lhdc ? 14 : aac ? 12 : 13;   /* AAC/LATM: RTP only, no A2DP hdr */
 
     if (!s || len <= 0 || hdr + len > pkt_max) return 0;
     if (lhdc) {
         if (nf > LHDC_HDR_FRAMES_MAX) return 0;
+    } else if (aac) {
+        /* one AudioMuxElement per packet; no frame-count field */
     } else if (nf > 15) {
         nf = 15;                       /* 4-bit NUM field, non-fragmented */
     }
@@ -187,7 +200,7 @@ int avdtp_build_media(avdtp_session *s, const unsigned char *sbc_frames, int len
         /* AOSP layer_specific = (sequence << 8) | (frames << 2). */
         pkt[12] = (unsigned char)((nf << 2) & 0xFF);
         pkt[13] = (unsigned char)(s->lhdc_seq++);
-    } else {
+    } else if (!aac) {
         pkt[12] = (unsigned char)(nf & 0x0F);
     }
     memcpy(pkt + hdr, sbc_frames, (size_t)len);

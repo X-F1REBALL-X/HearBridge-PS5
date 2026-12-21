@@ -5,6 +5,7 @@
 
 #include "btlink.h"
 #include "lhdc.h"
+#include "aac.h"
 
 #include <stdint.h>
 
@@ -29,6 +30,7 @@ typedef struct {
     int avail;              /* bit per codec id the sink can take */
     const char *name;       /* "SBC", "SBC HQ", "SBC-XQ", "LDAC", "LHDC" */
     lhdc_config lhdc;       /* LHDC: chosen configuration */
+    hb_aac_config aac;      /* AAC-LC: chosen configuration */
 } avdtp_codec_pick;
 typedef struct {
     int seid;               /* active sink SEID (ACP) */
@@ -39,6 +41,9 @@ typedef struct {
     int have_sbc;
     uint8_t lhdc_caps[LHDC_CIE_LEN]; /* raw LHDC codec information element */
     int have_lhdc;
+    int aac_seid;           /* sink SEID for AAC (-1 if none) */
+    int have_aac;           /* sink advertises MPEG-2,4 AAC */
+    hb_aac_caps aac;        /* parsed AAC capability masks */
     int bitpool_min, bitpool_max;
     int have_ldac;          /* sink advertises Sony LDAC */
     uint8_t ldac_freq;      /* LDAC sampling-frequency mask */
@@ -66,6 +71,8 @@ typedef struct {
     uint8_t ldac_cfg[2];    /* negotiated LDAC frequency + channel bits */
     uint8_t lhdc_cfg[LHDC_CIE_LEN];
     int lhdc_cfg_len;
+    uint8_t aac_cfg[HB_AAC_IE_LEN];
+    int aac_cfg_len;
     int bitpool;            /* starting bitpool */
     int bitpool_lo, bitpool_hi; /* configured range (equal = fixed) */
     uint16_t rtp_seq;

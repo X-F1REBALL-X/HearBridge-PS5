@@ -18,6 +18,7 @@
 #include "a2dp/devclass.h"
 #include "a2dp/rate.h"
 #include "a2dp/ldac.h"
+#include "a2dp/aac_enc.h"
 #include "a2dp/ldac_enc.h"
 #include "a2dp/sbc.h"
 #include "a2dp/sdp_a2dp.h"
@@ -2367,6 +2368,7 @@ typedef struct {
     hb_ldac_enc *lenc;   /* LDAC encoder (enc is NULL then) */
     hb_ldac_abr labr;
     lhdc_enc *henc;      /* LHDC encoder (enc/lenc are NULL then) */
+    hb_aac_enc *acenc;   /* AAC-LC encoder (enc/lenc/henc NULL then) */
     int lq, lq_min, lq_max;
     long l_last_drops;
     int l_stable_s, l_backoff_s, l_ceiling, l_ceiling_s, l_grace_s;
@@ -2401,6 +2403,16 @@ static int packer_fit(const packer *p)
 
 static void packer_size(packer *p)
 {
+    if (p->acenc) {
+        p->samples_per = hb_aac_enc_frame_samples(p->acenc);   /* 1024 */
+        p->fsz = (hb_aac_enc_bitrate(p->acenc) * 1024 / 48000 + 7) / 8 + 12;
+        if (p->fsz <= 0) p->fsz = 700;
+        p->per_pkt = 1;                 /* one AudioMuxElement per packet */
+        p->pkt_ms = p->samples_per * 1000 / (p->rate_hz > 0 ? p->rate_hz : 48000);
+        if (p->pkt_ms < 1) p->pkt_ms = 1;
+        if (p->link) btlink_set_media_pace(p->link, p->pkt_ms);
+        return;
+    }
     if (p->henc) {
         int block = lhdc_enc_block(p->henc);
         p->samples_per = block > 0 ? block : 240;
@@ -2436,7 +2448,7 @@ static void packer_size(packer *p)
 static void packer_flush(packer *p)
 {
     int bp;
-    if (p->lenc || p->henc) return; /* LDAC/LHDC send complete packets in packer_feed */
+    if (p->lenc || p->henc || p->acenc) return; /* LDAC/LHDC/AAC send complete packets in packer_feed */
     if (p->nframes <= 0) return;
     if (avdtp_send_media(p->av, p->buf, p->nbytes, p->samples_per * p->nframes,
                          p->nframes)) {
@@ -2486,8 +2498,8 @@ static void tune_link(packer *p, long now)
     }
     dt = now - l_t;
     if (dt < 900) return;
-    if (p->lenc || p->henc) {
-        /* LDAC/LHDC packet size is the encoder's (2/3/6 frames); only the
+    if (p->lenc || p->henc || p->acenc) {
+        /* LDAC/LHDC/AAC packet size is the encoder's; only the
          * queue depth is tuned here. The step controller runs per packet. */
         pkt_ms = p->pkt_ms > 0 ? p->pkt_ms : 5;
         cap = hb_media_queue_cap(pkt_ms, p->queue_ms);
@@ -2551,6 +2563,34 @@ static void tune_link(packer *p, long now)
 static int packer_feed(packer *p, const int16_t *pcm, int frames)
 {
     int off = 0;
+
+    if (p->acenc) {
+        while (off < frames) {
+            int used = 0, len = 0, r;
+            r = hb_aac_enc_encode(p->acenc, pcm + off * 2, frames - off, &used,
+                                  p->buf, (int)sizeof p->buf, &len);
+            off += used;
+            if (r < 0) {
+                log_line("media: AAC encode error");
+                return 0;
+            }
+            if (r > 0) {
+                if (avdtp_send_media(p->av, p->buf, len, p->samples_per, 1)) {
+                    p->pkts++;
+                    p->frames++;
+                    p->last_ok_ms = now_ms();
+                    p->fails = 0;
+                    p->wd_rebinds = 0;
+                } else {
+                    p->fails++;
+                }
+                p->bl_sum += btlink_tx_backlog(p->link);
+                p->bl_n++;
+            }
+            if (used == 0) break;
+        }
+        return 1;
+    }
 
     if (p->henc) {
         while (off < frames) {
@@ -2680,6 +2720,7 @@ static int run_session(a2dp_session *asess, hci_t hci, headset_ini *ini)
     sbc_encoder *enc = NULL;
     hb_ldac_enc *lenc = NULL;
     lhdc_enc *henc = NULL;
+    hb_aac_enc *acenc = NULL;
     avcap2_session *cap = NULL;
     sbc_config scfg;
     packer pk;
@@ -2929,6 +2970,24 @@ stream_setup:
                  "media MTU %u", g_prefs.ldac_q == 0 ? "HQ" :
                  g_prefs.ldac_q == 1 ? "SQ" : "MQ",
                  hb_ldac_kbps_now(lenc), mtu);
+    } else if (av.codec.codec == HB_CODEC_AAC) {
+        /* Clamp the AAC bit rate so one AudioMuxElement fits the media MTU
+         * (RTP 12 + ~9 B LATM header) with VBR headroom, and never drops on
+         * a 672-byte-MTU headset. 1024 samples @ 48 kHz = 21.33 ms/frame. */
+        int payload = (int)mtu - 12;
+        int max_au = payload - 9;
+        int cap_br = max_au > 16 ? (int)((long)max_au * 48000L * 8 / 1024 * 85 / 100) : 96000;
+        int br = (int)av.codec.aac.bitrate;
+        if (br > cap_br) br = cap_br;
+        if (br < 96000) br = 96000;
+        acenc = hb_aac_enc_open(48000, 2, br, 1);
+        if (!acenc) {
+            log_line("stream: AAC encoder open failed (media MTU %u, %d kbps)", mtu, br / 1000);
+            goto done;
+        }
+        av.codec.aac.bitrate = (uint32_t)br;
+        log_line("stream: AAC-LC encoder open, %d kbps (MTU cap %d kbps), media MTU %u",
+                 hb_aac_enc_bitrate(acenc) / 1000, cap_br / 1000, mtu);
     } else {
         scfg.bitpool = av.bitpool;
         scfg.blocks = 16;
@@ -2956,9 +3015,10 @@ stream_setup:
     pk.enc = enc;
     pk.lenc = lenc;
     pk.henc = henc;
+    pk.acenc = acenc;
     pk.link = link;
     pk.last_ok_ms = now_ms();
-    pk.samples_per = henc ? lhdc_enc_block(henc) : lenc ? 128 : sbc_encoder_frame_samples(enc);
+    pk.samples_per = acenc ? hb_aac_enc_frame_samples(acenc) : henc ? lhdc_enc_block(henc) : lenc ? 128 : sbc_encoder_frame_samples(enc);
     if (pk.samples_per <= 0) pk.samples_per = 128;
     pk.mtu = (int)mtu;
     pk.rate_hz = scfg.sample_rate;
@@ -2995,7 +3055,7 @@ stream_setup:
     packer_size(&pk);
     {
         /* Media queue from the first packet (tune_link() keeps it in step). */
-        int pkt_ms = (pk.lenc || pk.henc) ? pk.pkt_ms
+        int pkt_ms = (pk.lenc || pk.henc || pk.acenc) ? pk.pkt_ms
                              : pk.per_pkt * pk.samples_per * 1000 / pk.rate_hz;
         if (pkt_ms < 1) pkt_ms = 1;
         btlink_set_media_cap(link, hb_media_queue_cap(pkt_ms, pk.queue_ms));
@@ -3009,6 +3069,9 @@ stream_setup:
     } else if (lenc) {
         log_line("stream: media MTU %u, LDAC %d kbps, step %d, %d frames/packet",
                  mtu, hb_ldac_kbps_now(lenc), hb_ldac_current_step(lenc), pk.per_pkt);
+    } else if (acenc) {
+        log_line("stream: media MTU %u, AAC-LC %d kbps, %d samples/frame (one frame/packet)",
+                 mtu, hb_aac_enc_bitrate(acenc) / 1000, pk.samples_per);
     } else {
         hb_rate_init(&pk.rate, av.bitpool_lo ? av.bitpool_lo : av.bitpool,
                      av.bitpool_hi ? av.bitpool_hi : av.bitpool,
@@ -3057,8 +3120,8 @@ stream_setup:
     tone = g_ctl.tone || tone_file;
     g_ctl.sample_rate = scfg.sample_rate;
     g_ctl.audio_src = avcap2_session_usb(cap) ? 1 : 2;
-    g_ctl.bitpool = (lenc || henc) ? 0 : av.bitpool;
-    g_ctl.kbps = henc ? lhdc_enc_kbps(henc) : lenc ? hb_ldac_kbps_now(lenc) : 0;
+    g_ctl.bitpool = (lenc || henc || acenc) ? 0 : av.bitpool;
+    g_ctl.kbps = acenc ? hb_aac_enc_bitrate(acenc) / 1000 : henc ? lhdc_enc_kbps(henc) : lenc ? hb_ldac_kbps_now(lenc) : (int)((unsigned long)pk.fsz * (unsigned long)scfg.sample_rate / 16000UL);
     snprintf(g_ctl.codec, sizeof g_ctl.codec, "%s", av.codec.name ? av.codec.name : "SBC");
     g_ctl.codec_avail = av.codec.avail;
     CTL_UNLOCK(&g_ctl);
@@ -3338,7 +3401,9 @@ stream_setup:
              * answer pages for minutes after we drop them). Auto is plain
              * SBC, so SBC <-> Auto with the same live codec is a no-op
              * (no toast / no stream restart). */
-            int resolved = cs_want == HB_CODEC_AUTO ? HB_CODEC_SBC : cs_want;
+            int resolved = cs_want == HB_CODEC_AUTO
+                ? ((av.codec.avail & (1 << HB_CODEC_AAC)) ? HB_CODEC_AAC : HB_CODEC_SBC)
+                : cs_want;
             want_codec = cs_want;
             if (av.codec.codec == resolved) {
                 log_line("stream: codec %s already live, skip switch", hb_codec_key(cs_want));
@@ -3355,6 +3420,8 @@ stream_setup:
                     lenc = NULL;
                     lhdc_enc_close(henc);
                     henc = NULL;
+                    hb_aac_enc_close(acenc);
+                    acenc = NULL;
                     switched = 1;
                     goto stream_setup;
                 }
@@ -3501,7 +3568,7 @@ stream_setup:
                      pk.pkts, pk.frames,
                      reads_ok, reads_empty, (double)peak_seen, out_peak / 1000.0,
                      gain_milli / 1000.0, hs_vol, btlink_tx_backlog(link),
-                     (pk.lenc || pk.henc) ? 0 : sbc_encoder_bitpool(enc), pk.per_pkt, pk.mtu,
+                     (pk.lenc || pk.henc || pk.acenc) ? 0 : sbc_encoder_bitpool(enc), pk.per_pkt, pk.mtu,
                      pk.fsz, btlink_tx_dropped(link));
             CTL_LOCK(&g_ctl);
             g_ctl.pkts = pk.pkts;
@@ -3510,8 +3577,8 @@ stream_setup:
             g_ctl.peak_milli = (int)(peak_seen * 1000.f);
             g_ctl.out_peak_milli = out_peak;
             g_ctl.backlog = btlink_tx_backlog(link);
-            g_ctl.bitpool = (pk.lenc || pk.henc) ? 0 : sbc_encoder_bitpool(enc);
-            g_ctl.kbps = pk.henc ? lhdc_enc_kbps(pk.henc) : pk.lenc ? hb_ldac_kbps_now(lenc) : 0;
+            g_ctl.bitpool = (pk.lenc || pk.henc || pk.acenc) ? 0 : sbc_encoder_bitpool(enc);
+            g_ctl.kbps = pk.acenc ? hb_aac_enc_bitrate(pk.acenc) / 1000 : pk.henc ? lhdc_enc_kbps(pk.henc) : pk.lenc ? hb_ldac_kbps_now(lenc) : (int)((unsigned long)pk.fsz * (unsigned long)scfg.sample_rate / 16000UL);
             g_ctl.per_packet = pk.per_pkt;
             g_ctl.dropped = btlink_tx_dropped(link);
             g_ctl.audio_src = avcap2_session_usb(cap) ? 1 : 2;
@@ -3666,7 +3733,7 @@ stream_setup:
                         fl_stage = 1;
                         log_line("stream: %d drops/min for 10 s at RSSI %d - fresh queue (%d dropped) and packet tuner, "
                                  "%d frames/packet, bitpool %d", dpm, rssi, gone, pk.per_pkt,
-                                 (pk.lenc || pk.henc) ? 0 : sbc_encoder_bitpool(enc));
+                                 (pk.lenc || pk.henc || pk.acenc) ? 0 : sbc_encoder_bitpool(enc));
                         ctl_event_locked(&g_ctl, "Audio keeps dropping, resetting the audio queue");
                     } else if (fl_s >= 30 && fl_stage == 1) {
                         fl_stage = 2;
@@ -3811,6 +3878,7 @@ done:
     if (enc) sbc_encoder_close(enc);
     if (lenc) hb_ldac_close(lenc);
     lhdc_enc_close(henc);
+    hb_aac_enc_close(acenc);
     if (av.link) avdtp_teardown(&av);
     if (link) {
         btlink_disconnect(link);

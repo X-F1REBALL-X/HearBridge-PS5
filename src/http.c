@@ -908,7 +908,7 @@ int http_handle(hb_ctl *c, const char *req, int reqlen, char *out, int max)
             c->prefs_dirty = 1;
         }
     } else if (!strcmp(path, "/api/codec")) {
-        /* mode=0 auto, 1 SBC, 2 SBC HQ, 3 SBC-XQ, 4 LDAC, 5 LHDC (hsprefs.h); the
+        /* mode=0 auto, 1 SBC, 2 SBC HQ, 3 SBC-XQ, 4 LDAC, 5 LHDC, 6 AAC (hsprefs.h); the
          * stream loop switches the headset to it. HQ / XQ / LDAC only when
          * the connected headset's capabilities allow them (codec_avail). */
         if (!query_int(q, "mode", &v) || v < 0 || v >= HB_CODEC_N) goto bad;

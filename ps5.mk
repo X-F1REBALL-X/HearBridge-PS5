@@ -7,7 +7,9 @@ ELF   := dist/HearBridge-$(VERSION).elf
 BUILD ?= build/ps5
 
 CFLAGS  := -std=c11 -Wall -Wextra -O2 -Isrc -Isrc/bt -Isrc/a2dp \
-           -Isrc/third_party/libldac/inc -Isrc/third_party/libldac/src
+           -Isrc/third_party/libldac/inc -Isrc/third_party/libldac/src \
+           -Isrc/third_party/vo-aacenc/aacenc/inc -Isrc/third_party/vo-aacenc/aacenc/basic_op \
+           -Isrc/third_party/vo-aacenc/common/include
 # Header dependencies: each object also rebuilds when a header it includes
 # changes (webpage_gz.h, ctl.h structs, ...), not only its .c file.
 CFLAGS  += -MMD -MP
@@ -29,6 +31,11 @@ LHDC_SRCS := \
 	$(LHDC)/src/lhdcv5_header.c $(LHDC)/src/lhdcv5_level.c $(LHDC)/src/lhdcv5_math.c \
 	$(LHDC)/src/lhdcv5_process.c $(LHDC)/src/lhdcv5_tables.c $(LHDC)/src/lhdcv5_workspace.c
 
+# MPEG-2,4 AAC-LC: VisualOn vo-aacenc (Apache-2.0), fixed-point, no libm.
+VOAAC := src/third_party/vo-aacenc
+VOAAC_INC := -I$(VOAAC)/aacenc/inc -I$(VOAAC)/aacenc/basic_op -I$(VOAAC)/common/include
+VOAAC_SRCS := $(wildcard $(VOAAC)/aacenc/src/*.c) $(wildcard $(VOAAC)/aacenc/basic_op/*.c) $(VOAAC)/common/cmnMemory.c
+
 SRCS := \
 	src/util.c src/stop.c src/log.c src/lock.c src/notify.c src/avcap2.c \
 	src/diag.c src/creds.c src/sysinfo.c src/hsprefs.c \
@@ -38,6 +45,7 @@ SRCS := \
 	src/a2dp/headset_ini.c src/a2dp/sbc_enc.c src/a2dp/rate.c \
 	src/a2dp/ldac.c src/a2dp/ldac_enc.c \
 	src/a2dp/lhdc.c $(LHDC_SRCS) \
+	src/a2dp/aac.c src/a2dp/aac_enc.c $(VOAAC_SRCS) \
 	src/third_party/libldac/src/ldaclib.c src/third_party/libldac/src/ldacBT.c src/a2dp/linktune.c src/a2dp/eq.c src/tile.c src/tile_sys.c src/utf8.c src/linkq.c src/gameprof.c src/game_sys.c src/backup.c src/alerts.c src/rest_sys.c src/dynmod.c src/a2dp/night.c src/a2dp/devclass.c src/a2dp/paired.c src/takeover.c src/klock.c src/uaudio_tap.c \
 	src/main.c
 
@@ -58,6 +66,10 @@ $(BUILD)/third_party/lhdcv5/src/%.o: $(LHDC)/src/%.c $(LHDC)/include/lhdcv5_enc.
 $(BUILD)/a2dp/lhdc.o: src/a2dp/lhdc.c src/a2dp/lhdc.h $(LHDC)/include/lhdcv5_enc.h src/version.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -I$(LHDC)/include -I$(LHDC)/src -c -o $@ $<
+
+$(BUILD)/third_party/vo-aacenc/%.o: src/third_party/vo-aacenc/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -w -fwrapv -fno-strict-aliasing -ffp-contract=off -DNDEBUG -c -o $@ $<
 
 $(BUILD)/%.o: src/%.c src/version.h
 	@mkdir -p $(dir $@)
