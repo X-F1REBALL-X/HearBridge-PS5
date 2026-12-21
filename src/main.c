@@ -51,6 +51,7 @@
 #include "rejoin.h"
 #include "forgot.h"
 #include "connreq.h"
+#include "autopick.h"
 #include "http.h"
 #include "linkq.h"
 #include "alerts.h"
@@ -1334,6 +1335,40 @@ static int answer_saved_calls(hci_t hci, headset_ini *ini, btlink **linkp, unsig
 }
 
 /* Reconnect with a saved key (no pairing). 1 = link ready. */
+/* Background page target: the next saved device in turn (autopick.c).
+ * Falls back to the current headset when the saved list is empty. Fills
+ * pos/cnt for the log. 1 = cand is set. */
+static int autopick_saved(const headset_ini *cur, int *cursor, headset_ini *cand, int *pos, int *cnt)
+{
+    hb_ap_dev d[PAIRED_MAX];
+    int i, k;
+    if (g_npaired <= 0) {
+        if (!cur->ok || held(cur->addr)) return 0;
+        *cand = *cur;
+        *pos = *cnt = 1;
+        return 1;
+    }
+    memset(d, 0, sizeof d);
+    for (i = 0; i < g_npaired && i < PAIRED_MAX; i++) {
+        d[i].ok = 1;                          /* paired.ini only keeps keyed entries */
+        d[i].held = held(g_paired[i].addr);
+        d[i].blocked = hb_block_has(g_paired[i].addr);
+        d[i].settling = case_settling(g_paired[i].addr);
+    }
+    k = hb_autopick_next(d, i, cursor);
+    if (k < 0) return 0;
+    *cand = g_paired[k];
+    cand->ok = cand->have_addr = 1;
+    *cnt = hb_autopick_count(d, i);
+    *pos = 0;
+    {
+        int j;
+        for (j = 0; j <= k; j++)
+            if (d[j].ok && !d[j].held && !d[j].blocked && !d[j].settling) (*pos)++;
+    }
+    return 1;
+}
+
 static int try_saved(hci_t hci, headset_ini *ini, btlink **linkp, unsigned *psm, int timeout_ms)
 {
     int r, held_elsewhere;
@@ -4814,6 +4849,9 @@ int main(void)
             int away_armed = (r == RUN_AWAY);
             long away_page_until = 0;
             long last_page_seen = 0;
+            int ap_cursor = 0;            /* round robin over the saved list, newest first */
+            long slow_next = 0;           /* after the first pages: one a minute (USB adapter) */
+            int slow_logged = 0;
             if (away_armed && ini.ok) {
                 next_auto = g_case_until > 0 ? g_case_until + 200 : now_ms() + 2700;
                 away_page_until = now_ms() + 180000; /* keep looking for 3 min after case */
@@ -4958,24 +4996,58 @@ int main(void)
                 paused = g_ctl.paused;
                 ac_on = g_ctl.auto_connect;
                 CTL_UNLOCK(&g_ctl);
+                int fast_ok = hb_auto_page_ok(g_bg_pages) && now_ms() - idle_t0 < window;
+                int in_away = away_page_until && now_ms() < away_page_until;
+                int slow_ok = !fast_ok && !in_away && g_npaired > 0 &&
+                              hb_autopick_slow_ok(ac_on && access(AUTO_OFF_FILE, F_OK) != 0,
+                                                  hci_usb_is_external(), paused);
+                if (slow_ok && !slow_logged) {
+                    slow_logged = 1;
+                    if (!slow_next) slow_next = now_ms() + HB_AP_SLOW_MS;
+                    log_line("auto: now one page a minute over the saved devices (USB adapter)");
+                }
                 if (auto_ok && !paused && (!from_auto || (ac_on && hci_usb_is_external())) &&
-                    ini.ok && !held(ini.addr) && !cmd_waiting() &&
-                    hb_auto_page_ok(g_bg_pages) &&
-                    now_ms() >= next_auto && now_ms() - idle_t0 < window) {
+                    !cmd_waiting() &&
+                    ((fast_ok && now_ms() >= next_auto) || (slow_ok && now_ms() >= slow_next))) {
                     btlink *back = NULL;
                     unsigned bpsm = 0;
-                    int got;
-                    log_line("auto: one background page of %s", ini.name[0] ? ini.name : "the saved headset");
+                    int got, pos = 1, cnt = 1, ok;
+                    headset_ini cand;
+                    /* After a case close the one that went away is looked
+                     * for; otherwise every saved device takes its turn. */
+                    if (in_away) {
+                        cand = ini;
+                        ok = ini.ok && !held(ini.addr);
+                    } else
+                        ok = autopick_saved(&ini, &ap_cursor, &cand, &pos, &cnt);
+                    if (!ok) {
+                        if (slow_ok) slow_next = now_ms() + HB_AP_SLOW_MS;
+                        else next_auto = now_ms() + hb_auto_gap_ms(g_bg_pages);
+                        continue;
+                    }
+                    log_line("auto: %s page of %s (%d/%d)", slow_ok ? "slow" : "background",
+                             cand.name[0] ? cand.name : "a saved device", pos, cnt);
                     g_user_connect = 0;
                     btlink_page_scan_hold(hci, 0);
                     g_bg_page = 1;
-                    got = try_saved(hci, &ini, &back, &bpsm, HB_BG_PAGE_MS);
+                    got = try_saved(hci, &cand, &back, &bpsm, HB_BG_PAGE_MS);
                     g_bg_page = 0;
                     (void)woke_up();              /* the page blocked up to 5 s */
-                    g_bg_pages++;
-                    if (!got && !hb_auto_page_ok(g_bg_pages))
+                    if (slow_ok)
+                        slow_next = now_ms() + HB_AP_SLOW_MS;
+                    else
+                        g_bg_pages++;
+                    if (!got && !slow_ok && !hb_auto_page_ok(g_bg_pages))
                         log_line("auto: %d background pages done, now only listening", g_bg_pages);
                     if (got) {
+                        if (memcmp(cand.addr, ini.addr, 6) || !ini.ok) {
+                            /* another saved device answered: it is the current one now */
+                            ini = cand;
+                            keep_identity(&ini);
+                            if (!headset_ini_save(&ini)) log_line("saved: cannot write headset.ini");
+                            publish_saved(&ini);
+                        }
+                        log_line("auto: connected %s", ini.name[0] ? ini.name : "a saved device");
                         case_settle_clear();
                         note_event("%s turned on, connecting", ini.name[0] ? ini.name : "Headset");
                         g_ready = back;
