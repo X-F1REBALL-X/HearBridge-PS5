@@ -224,7 +224,11 @@ lhdc_enc *lhdc_enc_open(const lhdc_config *cfg, int media_payload_max)
     if (e->quality_max >= LHDC_Q_LOW)
         (void)lhdcv5_enc_set_max_bitrate_index(e->h, (uint32_t)e->quality_max);
     (void)lhdcv5_enc_set_min_bitrate_index(e->h, (uint32_t)e->quality_min);
-    if (lhdcv5_enc_get_block_size(e->h, &block) != LHDC_FRET_SUCCESS || block == 0) {
+    if (lhdcv5_enc_get_block_size(e->h, &block) != LHDC_FRET_SUCCESS || block == 0 ||
+        block > 960) {
+        /* carry[] / pcm24[] hold one block; 960 = the largest (192 kHz, 5 ms).
+         * At our fixed 48 kHz it is 240, so this only guards against a future
+         * rate change feeding a bigger block than the buffers can hold. */
         lhdcv5_enc_free(e->h);
         free(e);
         return NULL;
