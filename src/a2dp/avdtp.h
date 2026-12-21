@@ -28,7 +28,9 @@ typedef struct {
     const char *name;       /* "SBC", "SBC HQ", "SBC-XQ", "LDAC" */
 } avdtp_codec_pick;
 typedef struct {
-    int seid;               /* sink SEID (ACP) */
+    int seid;               /* active sink SEID (ACP) */
+    int sbc_seid;           /* sink SEID for SBC (-1 if none) */
+    int ldac_seid;          /* sink SEID for LDAC (-1 if none) */
     uint8_t sbc_caps[4];    /* raw SBC codec info element */
     int have_sbc;
     int bitpool_min, bitpool_max;

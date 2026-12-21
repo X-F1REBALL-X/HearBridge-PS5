@@ -411,6 +411,8 @@ static int pick_codec_config(avdtp_session *s, int want)
     sbc_ok = avdtp_sbc_pick(caps, want == HB_CODEC_LDAC ? HB_CODEC_SBC : want,
                             s->no_xq, &s->codec, &why, s->held_codec, s->held_bp);
     if (sbc_ok) {
+        if (s->sink.sbc_seid >= 0)
+            s->sink.seid = s->sink.sbc_seid;
         memcpy(s->sbc_cfg, s->codec.cfg, 4);
         s->bitpool = s->codec.start_bp;
         s->sink.sample_rate = 48000;
@@ -426,15 +428,17 @@ static int pick_codec_config(avdtp_session *s, int want)
         if (hb_ldac_pick(&lc, lcfg, &why)) {
             s->codec.avail |= 1 << HB_CODEC_LDAC;
             if (want == HB_CODEC_LDAC) {
+                if (s->sink.ldac_seid >= 0)
+                    s->sink.seid = s->sink.ldac_seid;
                 s->codec.codec = HB_CODEC_LDAC;
                 s->codec.name = "LDAC";
                 s->codec.ceil = 0;
                 memcpy(s->ldac_cfg, lcfg, 2);
                 s->sink.sample_rate = 48000;
                 s->sink.channels = 2;
-                log_line("codec: LDAC 48 kHz stereo selected "
-                         "(sink freq %#04x chan %#04x)", lc.freq_mask,
-                         lc.chan_mask);
+                log_line("codec: LDAC 48 kHz stereo selected on SEID %d "
+                         "(sink freq %#04x chan %#04x)", s->sink.seid,
+                         lc.freq_mask, lc.chan_mask);
                 return 1;
             }
         } else {
@@ -544,6 +548,8 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
          * SetConfiguration of ours (that would collide with it). */
         memset(&s->sink, 0, sizeof s->sink);
         s->sink.seid = s->remote_seid;
+        s->sink.sbc_seid = s->remote_seid;
+        s->sink.ldac_seid = -1;
         memcpy(s->sink.sbc_caps, s->remote_sbc, 4);
         s->sink.bitpool_min = s->remote_sbc[2];
         s->sink.bitpool_max = s->remote_sbc[3];
@@ -578,8 +584,10 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
         if (rsp_len > (int)sizeof disc) rsp_len = (int)sizeof disc;
         memcpy(disc, rsp, (size_t)rsp_len);
         nseid = rsp_len / 2;
+        memset(&s->sink, 0, sizeof s->sink);
         s->sink.seid = -1;
-        s->sink.have_sbc = 0;
+        s->sink.sbc_seid = -1;
+        s->sink.ldac_seid = -1;
 
         for (i = 0; i < nseid; i++) {
             int seid, in_use, tsep, media;
@@ -589,36 +597,52 @@ int avdtp_setup(avdtp_session *s, btlink *link, unsigned avdtp_psm, int want_cod
                      disc[i * 2], disc[i * 2 + 1]);
         }
 
-        /* Prefer unused Audio SNK with SBC, then in-use Audio SNK with SBC. */
+        /* Query every Audio Sink SEP (unused first, then in-use) so both SBC
+         * and vendor codecs (LDAC) on separate SEPs are discovered. */
         {
             int want_in_use;
-            for (want_in_use = 0; want_in_use <= 1 && !picked; want_in_use++) {
-                for (i = 0; i < nseid && !picked; i++) {
+            for (want_in_use = 0; want_in_use <= 1; want_in_use++) {
+                for (i = 0; i < nseid; i++) {
                     int seid, in_use, tsep, media;
+                    avdtp_sink_info tmp;
                     parse_sep(disc + i * 2, &seid, &in_use, &tsep, &media);
                     if (tsep != 1 || media != 0) continue; /* need Audio Sink */
                     if (fallback_seid < 0) fallback_seid = seid;
                     if (in_use != want_in_use) continue;
 
-                    memset(&s->sink, 0, sizeof s->sink);
-                    s->sink.seid = seid;
+                    memset(&tmp, 0, sizeof tmp);
                     msg = get_caps_for_seid(s, seid, caps, (int)sizeof caps, &caps_len);
                     if (msg != AV_MSG_ACCEPT) {
                         log_line("avdtp: caps failed for SEID %d (msg=%d)", seid, msg);
                         continue;
                     }
                     log_hex_prefix("avdtp: caps raw", caps, caps_len, 48);
-                    parse_sbc_caps(caps, caps_len, &s->sink);
-                    if ((s->want_codec == HB_CODEC_LDAC && s->sink.have_ldac) ||
-                        (s->want_codec != HB_CODEC_LDAC && s->sink.have_sbc)) {
-                        if (in_use)
-                            log_line("avdtp: codec on in-use SEID %d — still taking it", seid);
-                        picked = 1;
-                        break;
+                    parse_sbc_caps(caps, caps_len, &tmp);
+                    if (tmp.have_sbc && !s->sink.have_sbc) {
+                        s->sink.sbc_seid = seid;
+                        memcpy(s->sink.sbc_caps, tmp.sbc_caps, 4);
+                        s->sink.have_sbc = 1;
+                        s->sink.bitpool_min = tmp.bitpool_min;
+                        s->sink.bitpool_max = tmp.bitpool_max;
+                        if (tmp.delay_report) s->sink.delay_report = 1;
+                        log_line("avdtp: SBC on SEID %d%s", seid, in_use ? " (in-use)" : "");
                     }
-                    log_line("avdtp: SEID %d has no %s (will try next / fallback)", seid,
-                             s->want_codec == HB_CODEC_LDAC ? "LDAC" : "SBC");
+                    if (tmp.have_ldac && !s->sink.have_ldac) {
+                        s->sink.ldac_seid = seid;
+                        s->sink.have_ldac = 1;
+                        s->sink.ldac_freq = tmp.ldac_freq;
+                        s->sink.ldac_chan = tmp.ldac_chan;
+                        if (tmp.delay_report) s->sink.delay_report = 1;
+                        log_line("avdtp: LDAC on SEID %d%s", seid, in_use ? " (in-use)" : "");
+                    }
                 }
+            }
+            if (s->sink.have_sbc || s->sink.have_ldac) {
+                s->sink.seid = (s->want_codec == HB_CODEC_LDAC && s->sink.have_ldac)
+                               ? s->sink.ldac_seid : s->sink.sbc_seid;
+                if (s->sink.seid < 0)
+                    s->sink.seid = s->sink.have_sbc ? s->sink.sbc_seid : s->sink.ldac_seid;
+                picked = 1;
             }
         }
 
