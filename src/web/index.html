@@ -1555,7 +1555,7 @@ html{font-size:14px!important}
 </div>
 
 <div class="latp latin"><p class="sub" data-i18n="latency">Latency</p><div class="row lbuf"><span class="cl" data-i18n="latTarget" title="Bigger buffer: fewer dropouts but more delay. Smaller buffer: less delay but it can crackle.">Buffer target</span></div>
-<div class="latm"><div class="lt lt1 la"><button type="button" id="latauto" class="sm" data-i18n="codecAuto">Auto</button><input type="range" id="lat" min="40" max="400" step="1"><span class="v" id="latt">-</span></div>
+<div class="latm"><div class="lt lt1 la"><button type="button" id="latauto" class="sm" data-i18n="codecAuto">Auto</button><input type="range" id="lat" min="40" max="400" step="10"><span class="v" id="latt">-</span></div>
 <div class="row"><span class="cl"><span data-i18n="latEst">Delay to your ears</span><span class="est" data-i18n="estimate">estimate</span></span><span class="big"><span id="latv">-</span><span class="llsave" id="llsave"></span></span></div>
 </div>
 </div><div class="quick"><div class="qhead"><p class="sub" data-i18n="quick">Quick settings</p><span class="k qhint" data-i18n="quickHint">Full equalizer in Sound &amp; games</span></div><div class="qpre" id="qpre"><button id="qp0" data-i18n="prFlat">Flat</button><button id="qp1" data-i18n="prBassBoost">Bass boost</button><button id="qp2" data-i18n="prBassCut">Bass cut</button><button id="qp3" data-i18n="prTreble">Treble boost</button><button id="qp4" data-i18n="prVoice">Voice / footsteps</button></div><div class="qrow" id="qrow"><button type="button" class="night" id="qnight"><span class="nt"><b data-i18n="night">Night mode</b></span><span class="sw"></span></button><div class="gline" id="gline" style="display:none"><span class="gic sm" id="glic"></span><span id="gltxt">-</span><button type="button" id="gupd" class="gup" disabled data-i18n="gameUpdate">Update Game Profile</button></div></div></div></section></div></main>
@@ -1753,8 +1753,8 @@ patchList('savedlist',rows,'<p class="k">'+esc(t('noSaved'))+'</p>');drawQs(on,b
 /* main screen: one tap on a saved headset switches to it */
 var LASTNM='';function drawQs(on,busy){var h='',i,d,cur=null;
 for(i=0;i<SAVL.length;i++){d=SAVL[i];if(d.current)cur=d;
-var cls=d.current?(on?'act':'cur'):'',sub=d.current?(on?t('playing'):busy?t('connecting')+'…':t('notConnected')):t('tapSwitch');
-h+='<button type="button" class="'+cls+'" data-q="'+esc(d.addr)+'"'+(d.current&&on?' data-on="1"':'')+'><span class="qi">'+icon(kindOf(d.cod))+'</span><span class="qt"><b>'+esc(d.name||d.addr)+'</b><small>'+esc(sub)+'</small></span>'+(d.current&&on?'':'<span class="qsw">'+esc(t(on?'switchBtn':'connect'))+'</span>')+'</button>'}
+var cls=d.current?(on?'act':'cur'):'',sub=d.current?(on?t('playing'):busy?t('connecting')+'…':t('notConnected')):'';
+h+='<button type="button" class="'+cls+'" data-q="'+esc(d.addr)+'"'+(d.current&&on?' data-on="1"':'')+'><span class="qi">'+icon(kindOf(d.cod))+'</span><span class="qt"><b>'+esc(d.name||d.addr)+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>'+(d.current&&on?'':'<span class="qsw">'+esc(t(on?'switchBtn':'connect'))+'</span>')+'</button>'}
 if(!SAVL.length)h='<p>'+esc(t('noSaved'))+'</p>';
 if($('qs').hbHtml!==h){$('qs').hbHtml=h;$('qs').innerHTML=h;var b=$('qs').getElementsByTagName('button');
 for(i=0;i<b.length;i++)b[i].onclick=function(){if(this.getAttribute('data-on'))return;
