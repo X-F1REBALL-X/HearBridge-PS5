@@ -27,8 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Official SDK release, pinned so builds are reproducible
-      # (v0.43 rebuilds the released 1.0.2 ELF byte for byte).
-      SDK_VERSION: v0.43
+      # (v0.43 rebuilds the released 1.0.2 ELF byte for byte;
+      # v0.50 adds firmware 14.00, 14.10, 14.20 and 14.22).
+      SDK_VERSION: v0.50
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain

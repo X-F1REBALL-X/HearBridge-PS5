@@ -108,7 +108,7 @@ An empty file `/data/hearbridge/hci_debug` turns on the HCI trace at `/api/hcilo
 ## Build
 
 ```sh
-export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk   # ps5-payload-sdk v0.43
+export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk   # ps5-payload-sdk v0.50
 make ps5      # dist/HearBridge-<version>.elf
 make test
 ```
