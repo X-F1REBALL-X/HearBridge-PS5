@@ -121,6 +121,7 @@ make test
 - [Vampinity](https://github.com/Vampinity): USB 3D audio (`uaudio0`) research and initial idea ([#48](https://github.com/X-F1REBALL-X/HearBridge-PS5/issues/48), [#62](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/62))
 - [nicolasjweber](https://github.com/nicolasjweber): deferred log rotation, saved device renaming, and USB auto-reconnect ([#64](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/64), [#65](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/65), [#66](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/66))
 - [johnneerdael](https://github.com/johnneerdael): Sony LDAC and LHDC v5 codec support ([#69](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/69), [#70](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/70))
+- [ZigZagBoi1](https://github.com/ZigZagBoi1): ps5-payload-sdk v0.50 for firmware 14.xx ([#83](https://github.com/X-F1REBALL-X/HearBridge-PS5/pull/83))
 
 Third-party components:
 - RTL8761BU firmware from [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt) (`rtl_bt`, Realtek Semiconductor Corporation, [licence](assets/firmware/LICENCE.rtlwifi_firmware.txt)).
