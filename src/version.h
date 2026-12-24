@@ -3,7 +3,7 @@
 #define HEARBRIDGE_VERSION_H
 
 #ifndef HEARBRIDGE_VERSION
-#define HEARBRIDGE_VERSION "1.5.1"
+#define HEARBRIDGE_VERSION "1.5.2"
 #endif
 
 #endif
