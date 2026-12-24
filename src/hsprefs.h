@@ -33,8 +33,8 @@ typedef struct {
 } hb_prefs;
 
 /* Start values for a headset the user has not set: software gain in the
- * middle of the slider, headset volume 50 %. */
-#define HB_PREFS_GAIN_DEFAULT 250
+ * 80 on the page. Headset volume 80 % when none was saved. */
+#define HB_PREFS_GAIN_DEFAULT 80
 #define HB_LDAC_Q_DEFAULT 0   /* HQ (990 kbps); ABR falls back when needed */
 
 void hb_prefs_default(hb_prefs *p);

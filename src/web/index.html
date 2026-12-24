@@ -1988,8 +1988,8 @@ var X=S.lat_extra||{},au=!!X.auto,am=au&&X.auto_ms>0?X.auto_ms:0;
 $('latauto').className='sm'+(au?' act':'');$('latauto').setAttribute('aria-pressed',au?'true':'false');
 var ms=am||L.target_ms,shown=ms;if(ms>400)ms=400;if(ms<40)ms=40;
 var cur=parseInt($('lat').value,10);
-if(latTouch&&cur>=40&&cur<=400&&cur!==ms)pushLat(cur);
-else if(!busyL){$('lat').value=ms;latAck=ms}
+if(latTouch&&cur>=40&&cur<=400&&cur!==ms&&cur!==latAck)pushLat(cur);
+else if(!busyL){latTouch=0;$('lat').value=ms;latAck=ms}
 $('latt').textContent=(latTouch||busyL?$('lat').value:shown)+' ms';
 var on=S.connected&&L.estimate_ms>0;$('latv').textContent=on?'≈ '+L.estimate_ms+' ms':'-';
 var parts=[L.capture_ms+L.packet_ms,L.queue_ms,L.radio_ms,L.sink_ms],names=['latPipe','latQueue','latRadio',L.sink_reported?'latSink':'latSinkTyp'],tot=0,i,h='';
@@ -2056,8 +2056,8 @@ function togAct(el,on){if(!el)return;var c=(el.className||'').replace(/\bact\b/g
 $('mute').onclick=function(){var nx=S&&S.muted?0:1;togAct(this,!!nx);act('/api/mute?on='+nx)};
 $('tone').onclick=function(){var nx=S&&S.tone?0:1;togAct(this,!!nx);act('/api/tone?on='+nx)};
 $('clean').onclick=function(){act('/api/clean')};
-$('latauto').onclick=function(){var au=S&&S.lat_extra&&S.lat_extra.auto;togAct(this,!au);act('/api/latency?auto='+(au?0:1))};
-function markLat(){latTouch=1;$('latt').textContent=$('lat').value+' ms';pushLat($('lat').value)}
+$('latauto').onclick=function(){var au=S&&S.lat_extra&&S.lat_extra.auto;latTouch=0;togAct(this,!au);act('/api/latency?auto='+(au?0:1))};
+function markLat(e){var v=parseInt($('lat').value,10);if(e&&e.type&&e.type!=='input'&&v===latAck)return;latTouch=1;$('latt').textContent=$('lat').value+' ms';pushLat($('lat').value)}
 $('lat').oninput=markLat;$('lat').onchange=markLat;
 $('lat').onmouseup=markLat;$('lat').ontouchend=markLat;$('lat').onpointerup=markLat;
 for(var cj=0;cj<7;cj++)$('cd'+cj).onclick=(function(m){return function(){if(this.disabled)return;for(var k=0;k<7;k++)togAct($('cd'+k),k===m);act('/api/codec?mode='+m)}})(cj);
@@ -2073,7 +2073,7 @@ var stBusy=0;function pollSt(){if(document.hidden||stBusy)return;if(okT&&Date.no
 /* Back to the page (PS5 browser resumes a background tab late): ask now. */
 if(document.addEventListener)document.addEventListener('visibilitychange',function(){if(!document.hidden){req('/api/status');saved()}});
 setInterval(function(){if(scanLive&&Date.now()<scanLive)devices()},300);
-setInterval(function(){var v=parseInt($('lat').value,10);if(latAck>=0&&v!==latAck){latTouch=1;pushLat(v)}},200);
+setInterval(function(){var v=parseInt($('lat').value,10);if(S&&S.lat_extra&&S.lat_extra.auto&&!latTouch)return;if(latAck>=0&&v!==latAck){latTouch=1;pushLat(v)}},200);
 hbTest={req:req,draw:function(){draw()},badge:badge};
 
 /* USB Headphones tile: white+Connected only when a real USB Audio device is plugged. */

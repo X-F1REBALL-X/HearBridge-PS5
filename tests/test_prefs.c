@@ -58,11 +58,11 @@ int main(int argc, char **argv)
 
     /* Gain: remembered only when the user set it for this headset. */
     hb_prefs_default(&q);
-    CHECK(hb_prefs_gain(&q) == 250 && hb_prefs_hs_volume(&q) == -1,
-          "new headset: gain 250, no headset volume sent (headset keeps its own)");
+    CHECK(hb_prefs_gain(&q) == 80 && hb_prefs_hs_volume(&q) == -1,
+          "new headset: gain 80, no headset volume saved");
     hb_prefs_parse(&q, "codec=auto\nlatency_ms=200\neq=off\neq_db=0,0,0,0,0\ngain=500\n");
-    CHECK(q.gain_pct == 500 && !q.gain_user && hb_prefs_gain(&q) == 250,
-          "old file with an automatic gain=500: starts at 250");
+    CHECK(q.gain_pct == 500 && !q.gain_user && hb_prefs_gain(&q) == 80,
+          "old file with an automatic gain=500: starts at 80");
     CHECK(hb_prefs_format(&q, buf, sizeof buf) > 0 && !strstr(buf, "gain="),
           "old automatic gain is dropped on the next save");
     hb_prefs_default(&q);
@@ -70,10 +70,10 @@ int main(int argc, char **argv)
     CHECK(hb_prefs_gain(&q) == 420, "gain the user set is used");
     hb_prefs_default(&q);
     hb_prefs_parse(&q, "gain_user=1\n");
-    CHECK(hb_prefs_gain(&q) == 250, "gain_user without a value: 250");
+    CHECK(hb_prefs_gain(&q) == 80, "gain_user without a value: 80");
     hb_prefs_default(&q);
     q.gain_pct = 480;            /* e.g. copied from another headset, never set here */
-    CHECK(hb_prefs_format(&q, buf, sizeof buf) > 0 && !strstr(buf, "gain=") && hb_prefs_gain(&q) == 250,
+    CHECK(hb_prefs_format(&q, buf, sizeof buf) > 0 && !strstr(buf, "gain=") && hb_prefs_gain(&q) == 80,
           "a gain not set by the user is not written");
 
     /* Headset volume: 50% until the user moves it, then kept. */
@@ -88,7 +88,7 @@ int main(int argc, char **argv)
     CHECK(p.hs_vol == 127, "volume clamped to 127");
     CHECK(hb_prefs_save(dir, addr, &q), "save with volume");
     hb_prefs_default(&p);
-    CHECK(hb_prefs_load(dir, addr, &p) && hb_prefs_hs_volume(&p) == 100 && hb_prefs_gain(&p) == 250,
+    CHECK(hb_prefs_load(dir, addr, &p) && hb_prefs_hs_volume(&p) == 100 && hb_prefs_gain(&p) == 80,
           "load: volume kept, gain default");
     {
         hb_prefs r;

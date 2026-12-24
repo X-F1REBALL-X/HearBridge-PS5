@@ -3357,6 +3357,8 @@ stream_setup:
                 vol_applied = 1;
                 if (g_ctl.req_hs_volume < 0) {
                     g_ctl.req_hs_volume = hb_prefs_hs_volume(&g_prefs);
+                    if (g_ctl.req_hs_volume < 0)
+                        g_ctl.req_hs_volume = 102;   /* 80 % of 127 */
                     vol_auto = 1;
                 }
             }
@@ -3451,7 +3453,7 @@ stream_setup:
                 btlink_avrcp_set_volume(link, req_vol);
                 if (vol_auto) {
                     log_line("stream: headset volume %d/127 (%s)", req_vol,
-                             g_prefs.hs_vol >= 0 ? "set by you before" : "default 50%");
+                             g_prefs.hs_vol >= 0 ? "set by you before" : "default 80%");
                     vol_auto = 0;
                 } else if (g_prefs_have && !g_game_applied[0] && g_prefs.hs_vol != req_vol) {
                     g_prefs.hs_vol = req_vol;      /* moved on the page: kept for it */
@@ -5013,13 +5015,10 @@ int main(void)
                     unsigned bpsm = 0;
                     int got, pos = 1, cnt = 1, ok;
                     headset_ini cand;
-                    /* After a case close the one that went away is looked
-                     * for; otherwise every saved device takes its turn. */
-                    if (in_away) {
-                        cand = ini;
-                        ok = ini.ok && !held(ini.addr);
-                    } else
-                        ok = autopick_saved(&ini, &ap_cursor, &cand, &pos, &cnt);
+                    /* After a case close, still take turns over saved devices.
+                     * Looking only for the one that went away left another
+                     * headset, taken out of its case, waiting for a manual page. */
+                    ok = autopick_saved(&ini, &ap_cursor, &cand, &pos, &cnt);
                     if (!ok) {
                         if (slow_ok) slow_next = now_ms() + HB_AP_SLOW_MS;
                         else next_auto = now_ms() + hb_auto_gap_ms(g_bg_pages);
