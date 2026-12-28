@@ -160,6 +160,39 @@ static int csr_apply(hci_t hci, const unsigned char want[6])
     return 1;
 }
 
+/* ---- Barrot: VSC 0xFC80 cmd 0x0005 (BD_PARAM) + HCI Reset --------------- */
+
+#define HB_OP_BARROT_VSC 0xfc80
+
+/* Barrot BR8554/BR8654 (33fa:0010 / 33fa:0012). The BD address write is a
+ * vendor-specific command: opcode 0xFC80, command id 0x0005, then the six
+ * address bytes in HCI little-endian order. The controller reports the new
+ * address through the VSC immediately, but the standard READ_BD_ADDR and the
+ * radio only switch after an HCI Reset; the caller re-applies the event mask
+ * after this returns. Address is kept in RAM (rewritten at every bring-up). */
+int hb_barrot_write_bdaddr(hci_t hci, const unsigned char addr[6])
+{
+    unsigned char cmd[8];
+    unsigned char cc[32];
+    int cc_len = 0;
+
+    cmd[0] = 0x05;
+    cmd[1] = 0x00;
+    memcpy(cmd + 2, addr, 6);
+    if (!hci_cmd_sync(hci, HB_OP_BARROT_VSC, cmd, (int)sizeof cmd, cc, &cc_len,
+                      (int)sizeof cc))
+        return 0;
+    if (cc_len < 8 || cc[6] != 0x05 || cc[7] != 0x00) {
+        log_line("host_bdaddr: Barrot BD_PARAM bad reply (n=%d)", cc_len);
+        return 0;
+    }
+    if (!hci_cmd_sync(hci, HB_OP_RESET, NULL, 0, cc, &cc_len, (int)sizeof cc)) {
+        log_line("host_bdaddr: Barrot HCI Reset after BD_ADDR failed");
+        return 0;
+    }
+    return 1;
+}
+
 /* ---- public ------------------------------------------------------------ */
 
 void hb_host_bdaddr_learn_console(hci_t hci)
@@ -180,7 +213,7 @@ void hb_host_bdaddr_learn_console(hci_t hci)
         log_line("host_bdaddr: console %s is now the shared host address", astr);
 }
 
-int hb_host_bdaddr_sync_usb(hci_t hci, int is_csr, int is_realtek)
+int hb_host_bdaddr_sync_usb(hci_t hci, int is_csr, int is_realtek, int is_barrot)
 {
     unsigned char want[6], cur[6];
     char wastr[18], castr[18];
@@ -216,6 +249,10 @@ int hb_host_bdaddr_sync_usb(hci_t hci, int is_csr, int is_realtek)
         hb_rtl_bdaddr_override(want);
         wrote = hb_rtl_repatch_bdaddr(hci, want);
         hb_rtl_bdaddr_override(NULL);
+    } else if (is_barrot) {
+        wrote = hb_barrot_write_bdaddr(hci, want);
+        if (wrote)
+            log_line("host_bdaddr: Barrot VSC BD_PARAM set as %s (HCI Reset applied)", wastr);
     } else {
         log_line("host_bdaddr: no write path for this chip (leaving %s)", castr);
         return 1;

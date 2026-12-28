@@ -26,7 +26,7 @@ HearBridge PS5 is a payload (ELF) that plays your PS5's game and system audio on
 ## Highlights
 
 - One file for every PS5 (Marvell/NXP or MediaTek Bluetooth).
-- **USB Bluetooth adapters:** Realtek RTL8761BU (bundled firmware) and CSR8510, plus the console chip.
+- **USB Bluetooth adapters:** Realtek RTL8761BU (bundled firmware), CSR8510 and Barrot BR8554/BR8654 (33fa:0010, UGREEN CM748/CM749), plus the console chip.
 - **LDAC** on headsets that support it (990 / 660 / 330 kbps, adaptive bitrate).
 - **LHDC v5** on headsets that support it (48 kHz, adaptive bitrate).
 - **AAC** on headsets that support it. Auto picks AAC over SBC when the headset offers it.
@@ -77,6 +77,7 @@ Supported sticks today:
 
 - **Realtek RTL8761BU**, including rebadged sticks like TP-Link UB500 / UB600 and ASUS BT600. The chip is detected from the stick itself, not the USB id. Firmware is **bundled in the ELF** and written to `/data/hearbridge/firmware/` on start.
 - **CSR8510**, works as a plain USB HCI adapter with no extra firmware.
+- **Barrot BR8554/BR8654** (USB `33fa:0010`, e.g. UGREEN CM748/CM749), works as a plain USB HCI adapter with no extra firmware. Its BD_ADDR is cloned with vendor command `0xFC80` cmd `0x0005` followed by an HCI Reset (RAM only; rewritten at every bring-up).
 
 Under **Settings → Details → Bluetooth adapter** pick **Auto**, **Console chip**, or a listed stick (for example Realtek / CSR). The change is saved to `/data/hearbridge/adapter` and Bluetooth restarts right away. Pairing is shared across adapters, so you do not have to pair the same headset again after switching.
 

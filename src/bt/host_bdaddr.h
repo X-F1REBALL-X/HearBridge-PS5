@@ -25,8 +25,12 @@ int hb_host_bdaddr_save(const unsigned char addr[6]);
 void hb_host_bdaddr_learn_console(hci_t hci);
 
 /* USB stick bring-up: clone the saved (or first-seen) address onto this
- * adapter. is_csr / is_realtek select the write path. Returns 1 always
- * (a failed write is logged; bring-up continues with the stick's own addr). */
-int hb_host_bdaddr_sync_usb(hci_t hci, int is_csr, int is_realtek);
+ * adapter. is_csr / is_realtek / is_barrot select the write path. Returns 1
+ * always (a failed write is logged; bring-up continues with the stick's own addr). */
+int hb_host_bdaddr_sync_usb(hci_t hci, int is_csr, int is_realtek, int is_barrot);
+
+/* Barrot VSC 0xFC80 cmd 0x0005: send the BD_ADDR (wire order) and reset the
+ * controller so READ_BD_ADDR and the radio pick it up. 1 on success. */
+int hb_barrot_write_bdaddr(hci_t hci, const unsigned char addr[6]);
 
 #endif

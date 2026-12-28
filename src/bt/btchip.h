@@ -13,6 +13,7 @@
 #define BTCHIP_VID_MEDIATEK  0x0e8d
 #define BTCHIP_VID_REALTEK   0x0bda
 #define BTCHIP_VID_CSR       0x0a12
+#define BTCHIP_VID_BARROT    0x33fa
 #define BTCHIP_VID_BROADCOM  0x0a5c
 #define BTCHIP_VID_INTEL     0x8087
 #define BTCHIP_VID_QUALCOMM  0x0cf3
@@ -58,6 +59,7 @@ enum {
     HB_BT_FAMILY_OTHER = 0,
     HB_BT_FAMILY_REALTEK,
     HB_BT_FAMILY_CSR,
+    HB_BT_FAMILY_BARROT,
     HB_BT_FAMILY_MEDIATEK,
     HB_BT_FAMILY_BROADCOM,
     HB_BT_FAMILY_INTEL,
@@ -66,6 +68,7 @@ enum {
 
 /* Bluetooth SIG manufacturer ids (Read Local Version). */
 #define BTCHIP_MFR_CSR       0x000a
+#define BTCHIP_MFR_BARROT    0x08e7
 #define BTCHIP_MFR_REALTEK   0x005d
 #define BTCHIP_MFR_MEDIATEK  0x0046
 #define BTCHIP_MFR_BROADCOM  0x000f
