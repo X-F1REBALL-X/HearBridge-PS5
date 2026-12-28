@@ -3497,10 +3497,19 @@ stream_setup:
                 log_line("stream: codec %s already live, skip switch", hb_codec_key(cs_want));
                 cs_want = -1;
             } else {
-                int ok;
+                int ok, ask = cs_want;
                 persist_gain_if_dirty();
                 ok = codec_switch_in_place(&av, link, cs_want, cs_no_xq);
                 cs_want = -1;
+                /* Some sinks (WH-1000XM4) answer a new media channel opened
+                 * by an in-place AVDTP switch with a 440-byte L2CAP MTU, too
+                 * small for LDAC, so it fell back to SBC. A fresh connection
+                 * negotiates 895 and LDAC at 990 kbps. */
+                if (ok && ask == HB_CODEC_LDAC && av.codec.codec != HB_CODEC_LDAC) {
+                    log_line("switch: LDAC fell back to %s (in-place media MTU); reconnecting to get LDAC",
+                             av.codec.name ? av.codec.name : "SBC");
+                    ok = 0;
+                }
                 if (ok) {
                     sbc_encoder_close(enc);
                     enc = NULL;

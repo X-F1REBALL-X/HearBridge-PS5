@@ -7,6 +7,7 @@
 #include "btchip.h"
 #include "hci.h"
 #include "hci_cmd.h"
+#include "host_bdaddr.h"
 #include "realtek_fw.h"
 
 static int failures;
@@ -78,6 +79,7 @@ static void test_identity(void)
     /* family display names live next to the enum */
     CHECK(!strcmp(btchip_family_name(HB_BT_FAMILY_REALTEK), "Realtek") &&
           !strcmp(btchip_family_name(HB_BT_FAMILY_CSR), "CSR") &&
+          !strcmp(btchip_family_name(HB_BT_FAMILY_BARROT), "Barrot") &&
           !strcmp(btchip_family_name(HB_BT_FAMILY_MEDIATEK), "MediaTek") &&
           !strcmp(btchip_family_name(HB_BT_FAMILY_BROADCOM), "Broadcom") &&
           !strcmp(btchip_family_name(HB_BT_FAMILY_INTEL), "Intel") &&
@@ -394,10 +396,93 @@ static void test_ensure(const char *dir)
     }
 }
 
+struct bfake {
+    unsigned op[8];
+    unsigned char args[8][16];
+    int alen[8];
+    int ncmd;
+    unsigned char ev[16];
+    int evlen;
+    int has_ev;
+};
+
+static int bfake_cmd(void *self, unsigned op, const void *args, int nargs)
+{
+    struct bfake *f = self;
+    if (f->ncmd < 8) {
+        f->op[f->ncmd] = op;
+        f->alen[f->ncmd] = nargs;
+        if (nargs > 0 && nargs <= 16) memcpy(f->args[f->ncmd], args, (size_t)nargs);
+        f->ncmd++;
+    }
+    if (op == 0xfc80) {
+        static const unsigned char vsc[] = {
+            0x0e, 0x0c, 0x01, 0x80, 0xfc, 0x00, 0x05, 0x00,
+            0x52, 0x8b, 0x2f, 0xb7, 0x60, 0x80
+        };
+        memcpy(f->ev, vsc, sizeof vsc);
+        f->evlen = (int)sizeof vsc;
+    } else {
+        unsigned char cc[6] = { 0x0e, 0x04, 0x01, (unsigned char)op,
+                                (unsigned char)(op >> 8), 0x00 };
+        memcpy(f->ev, cc, sizeof cc);
+        f->evlen = (int)sizeof cc;
+    }
+    f->has_ev = 1;
+    return 1;
+}
+
+static int bfake_pump(void *self, int wait_ms)
+{
+    struct bfake *f = self;
+    (void)wait_ms;
+    return f->has_ev;
+}
+
+static int bfake_next(void *self, unsigned char *dst, int cap)
+{
+    struct bfake *f = self;
+    int n;
+    if (!f->has_ev) return 0;
+    n = f->evlen < cap ? f->evlen : cap;
+    memcpy(dst, f->ev, (size_t)n);
+    f->has_ev = 0;
+    return n;
+}
+
+static int bfake_acl(void *self, unsigned char *dst, int cap)
+{
+    (void)self; (void)dst; (void)cap;
+    return 0;
+}
+
+static void test_barrot_bdaddr(void)
+{
+    struct bfake b;
+    hci_t h;
+    static const unsigned char addr[6] = { 0x11, 0x22, 0x33, 0x44, 0x55, 0x66 };
+
+    memset(&b, 0, sizeof b);
+    h.ctx = &b;
+    h.ops = &(const hci_ops){
+        .next_acl = bfake_acl,
+        .next_event = bfake_next,
+        .pump = bfake_pump,
+        .cmd = bfake_cmd,
+    };
+    CHECK(hb_barrot_write_bdaddr(h, addr), "Barrot VSC BD_ADDR write succeeds");
+    CHECK(b.ncmd == 2, "Barrot write sends VSC then HCI Reset (%d)", b.ncmd);
+    CHECK(b.op[0] == 0xfc80 && b.alen[0] == 8 && b.args[0][0] == 0x05 && b.args[0][1] == 0x00,
+          "Barrot VSC is 0xfc80 cmd 0x0005 with 6 address bytes");
+    CHECK(!memcmp(b.args[0] + 2, addr, 6), "Barrot address is sent in wire order");
+    CHECK(b.ncmd > 1 && b.op[1] == 0x0c03 && b.alen[1] == 0, "HCI Reset follows the Barrot BD_ADDR write");
+}
+
 int main(int argc, char **argv)
 {
     test_identity();
     test_is_realtek();
+    test_barrot_bdaddr();
     if (argc > 1) test_ensure(argv[1]);
     test_v1();
     test_v2();

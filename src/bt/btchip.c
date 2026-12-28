@@ -13,6 +13,7 @@ const char *btchip_vendor(int vid)
     case BTCHIP_VID_MEDIATEK:  return "MediaTek";
     case BTCHIP_VID_REALTEK:   return "Realtek";
     case BTCHIP_VID_CSR:       return "CSR";
+    case BTCHIP_VID_BARROT:    return "Barrot";
     case BTCHIP_VID_BROADCOM:  return "Broadcom";
     case BTCHIP_VID_INTEL:     return "Intel";
     case BTCHIP_VID_QUALCOMM:  return "Qualcomm/Atheros";
@@ -50,6 +51,8 @@ int btchip_family(unsigned manufacturer, int realtek_lmp)
     switch (manufacturer) {
     case BTCHIP_MFR_REALTEK:  return HB_BT_FAMILY_REALTEK;
     case BTCHIP_MFR_CSR:      return HB_BT_FAMILY_CSR;
+    case BTCHIP_MFR_BARROT:   return realtek_lmp ? HB_BT_FAMILY_REALTEK
+                                                 : HB_BT_FAMILY_BARROT;
     case BTCHIP_MFR_MEDIATEK: return HB_BT_FAMILY_MEDIATEK;
     case BTCHIP_MFR_BROADCOM: return HB_BT_FAMILY_BROADCOM;
     case BTCHIP_MFR_INTEL:    return HB_BT_FAMILY_INTEL;
@@ -64,6 +67,7 @@ const char *btchip_family_name(int family)
     switch (family) {
     case HB_BT_FAMILY_REALTEK:  return "Realtek";
     case HB_BT_FAMILY_CSR:      return "CSR";
+    case HB_BT_FAMILY_BARROT:   return "Barrot";
     case HB_BT_FAMILY_MEDIATEK: return "MediaTek";
     case HB_BT_FAMILY_BROADCOM: return "Broadcom";
     case HB_BT_FAMILY_INTEL:    return "Intel";
@@ -80,6 +84,8 @@ void btchip_describe(int vid, int pid, char *out, int cap)
     /* Common Cambridge Silicon Radio Bluetooth 4.0 stick (plain HCI). */
     if (vid == BTCHIP_VID_CSR && pid == 0x0001)
         snprintf(out, (size_t)cap, "CSR8510 (%04x:%04x)", vid, pid);
+    else if (vid == BTCHIP_VID_BARROT && pid == 0x0010)
+        snprintf(out, (size_t)cap, "Barrot BR8554 (%04x:%04x)", vid, pid);
     else if (v) snprintf(out, (size_t)cap, "%s (%04x:%04x)", v, vid, pid);
     else        snprintf(out, (size_t)cap, "%04x:%04x", vid, pid);
 }

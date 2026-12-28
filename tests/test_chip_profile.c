@@ -71,7 +71,7 @@ int main(void)
     CHECK(btchip_family(0x005d, 0) == HB_BT_FAMILY_REALTEK, "family: Realtek manufacturer");
     CHECK(btchip_family(0x000a, 0) == HB_BT_FAMILY_CSR, "family: CSR manufacturer");
     CHECK(btchip_family(0x08e7, 1) == HB_BT_FAMILY_REALTEK, "family: reseller manufacturer with a Realtek LMP");
-    CHECK(btchip_family(0x08e7, 0) == HB_BT_FAMILY_OTHER, "family: unknown manufacturer without a Realtek LMP");
+    CHECK(btchip_family(0x08e7, 0) == HB_BT_FAMILY_BARROT, "family: Barrot manufacturer");
     CHECK(btchip_profile(0xabcd, -1) == BTCHIP_PROFILE_DEFAULT && btchip_profile(-1, -1) == BTCHIP_PROFILE_DEFAULT,
           "profile: unknown or missing VID keeps the default profile");
     CHECK(btchip_profile(0x1286, BTCHIP_PROFILE_MEDIATEK) == BTCHIP_PROFILE_MEDIATEK &&
