@@ -4,6 +4,7 @@
  * by default, restart on the sticky 0x81950001 status.
  */
 #include "avcap2.h"
+#include "capfmt.h"
 #include "creds.h"
 #include "diag.h"
 #include "klock.h"
@@ -264,6 +265,7 @@ struct avcap2_session {
     int fmt_s16;          /* 1 = int16 samples, 0 = float32 */
     int nch;              /* interleaved channels in the buffer */
     int fmt_checked;
+    capfmt_count fmt_count;
     int fmt_logs;         /* first-data lines logged (silence keeps fmt_checked 0) */
     long rate_t0;         /* channel-count check: bytes over ~2 s */
     uint64_t rate_bytes;
@@ -523,17 +525,9 @@ int avcap2_session_read_s16(avcap2_session *s, int16_t *out, int max_frames,
     if (got > 0) {
         if (got > READ_BYTES) got = READ_BYTES;
         if (!s->fmt_checked) {
-            /* Float32 audio in [-1,1] has almost every word either 0 or with
-             * an exponent near 0x3F/0x3E/0x3C... Int16 pairs read as float
-             * give huge / NaN / denormal words. Count implausible words. */
-            const uint32_t *w = (const uint32_t *)(void *)s->buf;
-            int nw = got / 4, bad = 0, nz = 0, k;
-            for (k = 0; k < nw; k++) {
-                uint32_t e = (w[k] >> 23) & 0xFF;
-                if (!w[k] || w[k] == 0x80000000u) continue;
-                nz++;
-                if (e == 0xFF || e > 0x7F || e < 0x50) bad++;
-            }
+            int verdict;
+            capfmt_add(&s->fmt_count, (const uint32_t *)(void *)s->buf, got / 4);
+            verdict = capfmt_decide(&s->fmt_count);
             if (s->fmt_logs < 4) {
                 const unsigned char *b8 = (const unsigned char *)s->buf;
                 s->fmt_logs++;
@@ -543,14 +537,15 @@ int avcap2_session_read_s16(avcap2_session *s, int16_t *out, int max_frames,
                          b8[8], b8[9], b8[10], b8[11], b8[12], b8[13], b8[14],
                          b8[15], got);
             }
-            if (nz >= 64) {
+            if (verdict >= 0) {
                 s->fmt_checked = 1;
-                s->fmt_s16 = (bad * 4 > nz);   /* >25% implausible floats */
-                log_line("avcap2: format check: %d/%d non-zero words implausible "
-                         "as float -> %s", bad, nz, s->fmt_s16 ? "int16" : "float32");
+                s->fmt_s16 = verdict;
+                log_line("avcap2: format check: %d bad, %d good, %d near-silent words "
+                         "-> %s", s->fmt_count.bad, s->fmt_count.good,
+                         s->fmt_count.quiet, s->fmt_s16 ? "int16" : "float32");
             }
         }
-        if (!s->rate_done) {
+        if (s->fmt_checked && !s->rate_done) {
             /* Bytes per second tells the channel count: 48 kHz x 2 ch x 4 B
              * = 384000 B/s; 8 ch float would be ~1.5 MB/s. */
             if (!s->rate_t0) s->rate_t0 = now;
@@ -583,6 +578,7 @@ int avcap2_session_read_s16(avcap2_session *s, int16_t *out, int max_frames,
                     int sample;
                     if (s->fmt_s16) v = (float)si[f * nch + c] / 32768.f;
                     else v = s->buf[f * nch + c];
+                    if (!s->fmt_checked) v = 0.f; /* format unknown: silence, never noise */
                     if (!(v == v) || v > 1e30f || v < -1e30f) { /* NaN / inf */
                         s->nonfinite++;
                         v = 0.f;
